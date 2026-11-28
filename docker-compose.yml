@@ -12,7 +12,7 @@ services:
       TZ: Europe/Berlin
       # Anmeldung (HTTP Basic Auth) – dringend empfohlen, sobald der Server nicht nur lokal erreichbar ist.
       # Je Person name:passwort, mehrere durch Komma getrennt; der Name erscheint bei den anderen am Mauszeiger:
-      # AUTH_USERS: "nico:bitte-ein-langes-passwort,anna:noch-ein-langes-passwort"
+      # AUTH_USERS: "theNic0ntr:bitte-ein-langes-passwort,anna:noch-ein-langes-passwort"
 
 volumes:
   daten:
