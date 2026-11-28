@@ -94,7 +94,7 @@ Without accounts, anyone who can reach the server can edit. Add accounts in `doc
 
 ```yaml
     environment:
-      AUTH_USERS: "nico:a-long-password,anna:another-password"
+      AUTH_USERS: "theNic0ntr:a-long-password,anna:another-password"
 ```
 
 - HTTP Basic Auth – put a reverse proxy with HTTPS in front if the server is reachable from outside
