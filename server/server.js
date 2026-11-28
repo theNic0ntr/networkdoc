@@ -25,7 +25,7 @@ if (Boolean(USER) !== Boolean(PASS)) {
   console.error('AUTH_USER und AUTH_PASSWORD müssen zusammen gesetzt werden.');
   process.exit(1);
 }
-// Konten: AUTH_USER/AUTH_PASSWORD für eines, AUTH_USERS="nico:pw1,anna:pw2" (Komma oder Zeilenumbruch) für mehrere
+// Konten: AUTH_USER/AUTH_PASSWORD für eines, AUTH_USERS="theNic0ntr:pw1,anna:pw2" (Komma oder Zeilenumbruch) für mehrere
 const ACCOUNTS = new Map();
 if (USER) ACCOUNTS.set(USER, PASS);
 for (const part of String(process.env.AUTH_USERS || '').split(/[\n,]+/)) {
