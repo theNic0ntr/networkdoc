@@ -17,7 +17,8 @@ function one(core){
   core=core.replace(/\u00a0/g,' ');
   if(has(core))return D[core];
   const vals=[];
-  const key=core.replace(/„([^“„]*)“/g,(m,q)=>{vals.push(q);return '„{q}“'}).replace(/\d+(?:[.,]\d+)*/g,m=>{vals.push(m);return '{n}'});
+  /* Namen und Zahlen in Textreihenfolge sammeln, damit sie unten den Platzhaltern richtig zugeordnet werden */
+  const key=core.replace(/„([^“„]*)“|\d+(?:[.,]\d+)*/g,(m,q)=>{if(q!==undefined){vals.push(q);return '„{q}“'}vals.push(m);return '{n}'});
   if(vals.length&&Object.prototype.hasOwnProperty.call(D,key)){
     /* Reihenfolge der Platzhalter: im Schlüssel stehen Namen und Zahlen gemischt – wir füllen in Schlüsselreihenfolge */
     const order=[];key.replace(/\{[nq]\}/g,m=>{order.push(m);return m});

@@ -457,3 +457,34 @@ select option,select optgroup{background:var(--bg);color:var(--ink)}
 .grid2>.fld,.grid3>.fld{min-width:0}
 @media(prefers-reduced-motion:reduce){.sw span{transition:none}}
 .row .btn{flex:1 1 auto;padding:0 12px}
+
+/* Detailstufe beim Zoomen großer Pläne (siehe motion() in app.js) */
+#cv.lod #l-cab path[stroke-dasharray="0.1 7"],#cv.moving #l-cab path[stroke-dasharray="0.1 7"]{stroke-dasharray:none;stroke-opacity:.5}
+
+/* Ausfallanalyse */
+.failbar{top:12px}
+#simbar:not([hidden])~.failbar{top:74px}
+.failbar .st{background:#dc2626}.failbar.ok .st{background:#16a34a}
+.failbar .ln .m{color:var(--mute);font-weight:500;font-size:12.5px}
+.failbar .fapop{position:absolute;top:calc(100% + 6px);left:0;right:0;max-height:min(52vh,420px);overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 12px 30px rgba(0,0,0,.18)}
+.failbar .fapop h4{margin:8px 8px 4px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);display:flex;gap:6px}
+.failbar .fapop h4 span{color:var(--ink)}
+.failbar .fapop button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:5px 8px;border-radius:8px;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.failbar .fapop button:hover,.failbar .fapop button:focus-visible{background:var(--hover,#f1f1ee)}
+.failbar .fapop .none{margin:4px 8px;color:var(--mute);font-size:12.5px}
+#cv.failing #l-cab,#cv.failing #l-dev,#cv.failing #l-plug{opacity:.9}
+a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;color:inherit}
+/* Geräte-Import */
+#m-imt{width:100%;font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:8px}
+#m-imprev .impt{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:6px}
+#m-imprev table{width:100%;border-collapse:collapse;font-size:12.5px}
+#m-imprev th,#m-imprev td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+#m-imprev th{position:sticky;top:0;background:var(--bg);font-weight:600}
+#m-imprev .err{color:#d0342c}
+#m-imprev .none{color:var(--mute)}
+.wtag.ok{background:#dcfce7;color:#166534}
+.diff .dfl{margin:4px 0 2px 14px;padding:0;list-style:none;font-size:12.5px;color:var(--mute)}
+.diff .dfl li{margin:2px 0}.diff .dfl b{color:var(--ink)}
+.patch[data-tm=inventar] tr td:nth-child(5),.patch[data-tm=ausfall] tr td:nth-child(5){color:inherit;font-weight:inherit}
+.patch[data-tm=inventar] tr.over td:nth-child(9),.patch[data-tm=ausfall] tr.over td:nth-child(3){color:#d0342c;font-weight:700}
+.patch[data-tm=inventar] tr.high td:nth-child(9),.patch[data-tm=ausfall] tr.high td:nth-child(3){color:#b45309;font-weight:700}

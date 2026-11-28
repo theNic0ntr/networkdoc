@@ -169,6 +169,12 @@ const F={
  stp:{l:'Spanning Tree',t:'sel',o:[['','RSTP'],['off','Aus']]},
  bprio:{l:'Bridge-Priorität',t:'sel',o:()=>[['','32768 (Standard)'],...BPRIO.filter(v=>v!==32768).map(v=>[String(v),String(v)+(v===0?' (immer Root)':v===4096?' (Core)':v===8192?' (zweiter Core)':'')])]},
  notes:{l:'Notizen',t:'text',max:500},
+ poeW:{l:'PoE-Budget (W)',t:'num',min:0,max:10000,opt:1,ph:'laut Datenblatt, z. B. 370'},
+ sn:{l:'Seriennummer',t:'text',max:60},
+ inv:{l:'Inventarnummer',t:'text',max:40},
+ fwv:{l:'Firmware / Version',t:'text',max:40},
+ wty:{l:'Garantie / Wartung bis',t:'date'},
+ web:{l:'Weboberfläche (URL)',t:'text',max:200,ph:d=>d.ip&&MGMT(d)?'leer = über die IP-Adresse':'https://…'},
  watt:{l:'Leistungsaufnahme (W)',t:'num',min:0,max:20000,opt:1,ph:d=>'geschätzt ca. '+estW(d)+' W'},
  psu:{l:'Netzteile',t:'sel',o:[['1','1 Netzteil'],['2','2 (redundant)']]},
  pa:{l:'Netzteil A an',t:'sel',o:d=>srcOpts(d)},
@@ -271,7 +277,10 @@ let RTC=null,state,sel=null,view={x:0,y:0,z:1},mode='plan',tmode='kabel',AN=new 
 const H={u:[],r:[],key:null,t:0};
 const store={ref:null,busy:false,pending:false,tl:0,tc:0};
 
-const dev=id=>state.devices.find(d=>d.id===id);
+/* Geräte-Lookup über einen Index statt linearer Suche (große Pläne: dev() wird sehr oft aufgerufen) */
+const DIX={a:null,m:new Map()};
+const dev=id=>{if(id==null)return undefined;const a=state.devices;if(DIX.a===a){const i=DIX.m.get(id);if(i!==undefined&&a[i]&&a[i].id===id)return a[i]}
+  const d=a.find(x=>x.id===id);if(d){DIX.a=a;DIX.m=new Map();for(let j=0;j<a.length;j++)DIX.m.set(a[j].id,j)}return d};
 const rackOf=id=>state.racks.find(r=>r.id===id);
 const roomOf=id=>state.rooms.find(r=>r.id===id);
 const ptype=pid=>PRE[pid[0]];
@@ -294,7 +303,7 @@ const heTxt=d=>'HE '+d.u+(d.he>1?'–'+(d.u+d.he-1):'');
 const where=d=>{const r=d.rack&&rackOf(d.rack);return r?`${r.name}, ${heTxt(d)}`:''};
 const whereAll=d=>{const rm=devRoom(d);return [where(d),rm?rm.name:''].filter(Boolean).join(' · ')};
 function mkDev(kind,o){
-  const base={id:'d'+rid(),kind,name:W(KIND[kind].n),model:'',style:KIND[kind].styles[0],x:40,y:40,size:KIND[kind].rack?'19':'frei',he:kind==='ups'?2:1,rows:'auto',pc:{},rj45Speed:'1G',poe:false,location:'',ip:'',notes:'',ports:{},cat:'cat6a',shield:true,fg:'os2',pol:'UPC',role:'',wifi:'Wi-Fi 6',poeStd:'at',sub:kind==='net'?'router':'pc',pd:false,user:'',mac:'',pnum:'col',ptag:'',bays:8,baysUsed:8,bayForm:'2.5',bayDir:'v',bayRows:'1',disks:{},raids:[],wan:kind==='fw'?1:0,year:'',lifeOld:'',lifeEol:'',watt:'',psu:'1',pa:'',pb:'',o13:8,o19:0,amp:'16',uw:'',bat:'',va:'1500',topo:'vi',rack:null,u:1};
+  const base={id:'d'+rid(),kind,name:W(KIND[kind].n),model:'',style:KIND[kind].styles[0],x:40,y:40,size:KIND[kind].rack?'19':'frei',he:kind==='ups'?2:1,rows:'auto',pc:{},rj45Speed:'1G',poe:false,location:'',ip:'',notes:'',ports:{},cat:'cat6a',shield:true,fg:'os2',pol:'UPC',role:'',wifi:'Wi-Fi 6',poeStd:'at',sub:kind==='net'?'router':'pc',pd:false,user:'',mac:'',pnum:'col',ptag:'',bays:8,baysUsed:8,bayForm:'2.5',bayDir:'v',bayRows:'1',disks:{},raids:[],wan:kind==='fw'?1:0,year:'',lifeOld:'',lifeEol:'',watt:'',poeW:'',sn:'',inv:'',fwv:'',wty:'',web:'',psu:'1',pa:'',pb:'',o13:8,o19:0,amp:'16',uw:'',bat:'',va:'1500',topo:'vi',rack:null,u:1};
   const pcs={pdu:{},switch:{rj45:24,sfpp:4},fw:{rj45:8,sfpp:2},net:{rj45:8,sfpp:2},patch:{kj:24},fiber:{lc:24},server:{mgmt:1,rj45:2,sfp28:2},ups:{mgmt:1},ap:{rj45:1},host:{rj45:1}};
   return Object.assign(base,{pc:{...pcs[kind]}},o||{});
 }
@@ -646,25 +655,27 @@ function routes(){
   return m;
 }
 function cablesSVG(o){
-  let hit='',vis='',plug='',lab='';const placed=[],RT=RTC=routes(),rects=devRects(),lm=state.view.labelMode,hl=o.hl;
+  const K=o.keyed,HA=[],VA=[],PA=[],LA=[];let hit='',vis='',plug='',lab='';
+  const flush=id=>{if(!K)return;if(hit)HA.push([id,hit]);if(vis)VA.push([id,vis]);if(plug)PA.push([id,'<g>'+plug+'</g>']);if(lab)LA.push([id,lab]);hit=vis=plug=lab=''};const placed=[],RT=RTC=routes(),rects=devRects(),lm=state.view.labelMode,hl=o.hl;
   for(const c of state.cables){
     const A=endPos(c.a),B=endPos(c.b),rt=RT.get(c.id),D=rt.d,inf=AN.get(c.id),col=ccolor(c,inf),isSel=hl?hl.cab.has(c.id):o.sel===c.id,dim=!!hl&&!isSel,inst=c.a.s==='r'||c.b.s==='r';
-    if(HID.has(c.a.d)||HID.has(c.b.d)){for(const [E,e] of [[A,c.a],[B,c.b]])if(!HID.has(e.d))plug+=plugSVG(E,col,c.id,c,e.s,dim,FD.has(e.d));continue}
+    if(HID.has(c.a.d)||HID.has(c.b.d)){for(const [E,e] of [[A,c.a],[B,c.b]])if(!HID.has(e.d))plug+=plugSVG(E,col,c.id,c,e.s,dim,FD.has(e.d));flush(c.id);continue}
     const fade=!isSel&&(FD.has(c.a.d)||FD.has(c.b.d));
     const dash=inst?' stroke-dasharray="0.1 7"':inf.nolink?' stroke-dasharray="8 6"':'';
     hit+=`<path data-cable="${c.id}" d="${D}" fill="none" stroke="transparent" stroke-width="16" pointer-events="stroke"/>`;
     vis+=`<g class="cab${dim?' dim':fade?' fade':''}" id="cab-${c.id}">${isSel?`<path d="${D}" fill="none" stroke="#111" stroke-width="14" stroke-linecap="round"/><path d="${D}" fill="none" stroke="#ffe600" stroke-width="10" stroke-linecap="round"/>`:''}<path class="ce" d="${D}" fill="none" stroke="#000" stroke-opacity=".45" stroke-width="${inst?7:5.8}" stroke-linecap="round"${dash}/><path class="cc" d="${D}" fill="none" stroke="${col}" stroke-width="${inst?4.6:3.6}" stroke-linecap="round"${dash}/></g>`;
     plug+=plugSVG(A,col,c.id,c,c.a.s,dim,!isSel&&FD.has(c.a.d))+plugSVG(B,col,c.id,c,c.b.s,dim,!isSel&&FD.has(c.b.d));
     const sev=topSev(inf.iss),text=lm==='off'?'':lm==='spec'?[c.label,cspec(c)].filter(Boolean).join(' · '):c.label;
-    if(!text&&!sev)continue;
+    if(!text&&!sev){flush(c.id);continue}
     const w=text?Math.round(text.length*6.6+20+(sev?16:0)):20;
     let pt=null;
     for(const t of [.5,.42,.58,.34,.66,.26,.74,.18,.82]){const p=rt.at(t),r={x1:p.x-w/2-3,y1:p.y-13,x2:p.x+w/2+3,y2:p.y+13};if(!placed.some(z=>ov(z,r))&&!rects.some(z=>ov(z,r))){pt=p;placed.push(r);break}}
     if(!pt){pt=rt.at(.5);placed.push({x1:pt.x-w/2,y1:pt.y-12,x2:pt.x+w/2,y2:pt.y+12})}
     const bx=text?-w/2+11:0,tx=sev?8:0;
     lab+=`<g class="lab${dim?' dim':fade?' fade':''}" data-cable="${c.id}" transform="translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})"><rect x="${-w/2}" y="-10.5" width="${w}" height="21" rx="10.5" fill="${isSel?'#ffe600':o.exp?'#ffffff':'var(--lbg)'}" stroke="${isSel?'#111':col}" stroke-width="2"/>${sev?`<circle cx="${bx}" cy="0" r="6.5" fill="${SEV[sev].c}"/><text x="${bx}" y="3.8" text-anchor="middle" font-size="10.5" font-weight="800" fill="#fff">${SEV[sev].g}</text>`:''}${text?`<text x="${tx}" y="4" text-anchor="middle" font-size="11.5" font-weight="700" fill="${isSel?'#111111':o.exp?'#111111':'var(--ink)'}">${esc(text)}</text>`:''}</g>`;
+    flush(c.id);
   }
-  return {hit,vis,plug,lab};
+  return K?{hit:HA,vis:VA,plug:PA,lab:LA}:{hit,vis,plug,lab};
 }
 
 /* ================= checks: per cable and end to end ================= */
@@ -779,6 +790,14 @@ function analyze(){
     else if(S&&(n===S.net||n===S.bc)&&S.b<31){inf.wrong=1;more.push({s:'warn',m:`„${d.name}“: ${d.ip} ist die ${n===S.net?'Netz':'Broadcast'}-Adresse von ${S.txt}`,dv:d.id})}
     IPI.set(d.id,inf)}
   for(const [n,ds] of ips)if(ds.length>1){for(const d of ds)IPI.get(d.id).dup=1;more.push({s:'err',m:`IP ${n2ip(n)} ist doppelt vergeben: ${ds.map(d=>d.name).join(', ')}`,dv:ds[0].id})}
+  for(const d of state.devices){const P=d.kind==='switch'&&+d.poeW?poeInfo(d):null;if(!P||!P.list.length)continue;
+    if(P.typ>P.budget)more.push({s:'err',m:`„${d.name}“: PoE-Budget überschritten – ca. ${w1(P.typ)} W Bedarf bei ${w1(P.budget)} W Budget`,dv:d.id});
+    else if(P.typ>=P.budget*.9)more.push({s:'warn',m:`„${d.name}“: PoE-Budget zu ${Math.round(P.typ/P.budget*100)} % ausgelastet (ca. ${w1(P.typ)} von ${w1(P.budget)} W)`,dv:d.id});
+    else if(P.max>P.budget)more.push({s:'info',m:`„${d.name}“: Ziehen alle PoE-Geräte ihre volle Klassenleistung (${w1(P.max)} W), reicht das Budget von ${w1(P.budget)} W nicht`,dv:d.id})}
+  {const now=new Date(),td=now.toISOString().slice(0,10),soon=new Date(now.getTime()+90*864e5).toISOString().slice(0,10);
+    for(const d of state.devices){if(!d.wty)continue;const dt=new Date(d.wty+'T00:00:00').toLocaleDateString(LOC);
+      if(d.wty<td)more.push({s:'info',m:`„${d.name}“: Garantie / Wartung ist am ${dt} abgelaufen`,dv:d.id});
+      else if(d.wty<=soon)more.push({s:'warn',m:`„${d.name}“: Garantie / Wartung läuft am ${dt} ab`,dv:d.id})}}
   for(const i of more)if(!uniq.some(j=>j.m===i.m))uniq.push(i);uniq.sort((a,b)=>SEV[a.s].r-SEV[b.s].r);
   ISS=uniq;
 }
@@ -797,17 +816,29 @@ function hlSet(){
 function userWords(){const o=[state.name];for(const d of state.devices){o.push(d.name,d.user,d.location,d.role,d.model,d.notes);for(const pc of Object.values(d.ports||{}))o.push(pc.label,pc.notes);for(const r of d.raids||[])o.push(r.name)}
   for(const r of state.racks)o.push(r.name,r.location,r.notes);for(const r of state.rooms)o.push(r.name,r.notes);for(const v of state.vlans)o.push(v.name);for(const c of state.cables)o.push(c.label,c.notes);for(const t of state.templates||[])o.push(t.name);for(const p of PL.list)o.push(p.name);return o}
 function renderAll(keepInsp){if(EN&&I18.setData)I18.setData(userWords());analyze();renderCanvas();renderRail();if(!keepInsp)renderInsp();renderTop();if(mode==='list')renderTable();else if(mode==='topo')renderTopo()}
+/* Ebene mit einem Element je Eintrag: nur geänderte Einträge im DOM ersetzen */
+const SVGNS='http://www.w3.org/2000/svg';
+function patchLayer(el,items){const full=()=>{el.innerHTML=items.map(x=>x[1]).join('');el._pm=el.childElementCount===items.length?items:null};
+  const old=el._pm;if(!old||old.length!==items.length||el.childElementCount!==old.length)return full();
+  for(let i=0;i<items.length;i++)if(old[i][0]!==items[i][0])return full();
+  const kids=el.children,ch=[];for(let i=0;i<items.length;i++)if(old[i][1]!==items[i][1])ch.push(i);
+  if(ch.length>items.length/3)return full();
+  const t=document.createElementNS(SVGNS,'g');for(const i of ch){t.innerHTML=items[i][1];if(t.childElementCount!==1)return full();el.replaceChild(t.firstElementChild,kids[i])}el._pm=items}
+const LAYERS=['#l-room','#l-rack','#l-dev','#l-num','#l-hit','#l-cab','#l-plug','#l-lab'];
+function invLayers(){for(const q of LAYERS){const e=$(q);if(e)e._pm=null}}
+const keyed=(list,fn)=>{const out=[];for(const o of list){const h=fn(o);if(h)out.push([o.id,h])}return out};
 function renderCanvas(){
+  if(hov)setHov(null);
   HL=hlSet();computeVis();SDV=sel&&(sel.kind==='dev'?sel.id:sel.kind==='port'?sel.dev:null);
   const sd=sel&&sel.kind==='dev'?sel.id:null,sp=sel&&sel.kind==='port'?sel:null;
-  $('#l-room').innerHTML=state.rooms.map(rm=>roomSVG(rm,{sel:sel&&sel.kind==='room'&&sel.id===rm.id})).join('');
-  $('#l-rack').innerHTML=state.racks.map(r=>rackFrameSVG(r,{sel:sel&&sel.kind==='rack'&&sel.id===r.id})).join('');
-  $('#l-dev').innerHTML=state.devices.map(d=>devSVG(d,{sel:d.id===sd||MS.has(d.id),selPort:sp&&sp.dev===d.id?sp.port:null,hl:HL})).join('');
-  $('#l-num').innerHTML=state.devices.map(d=>numSVG(d,{})).join('');
+  patchLayer($('#l-room'),keyed(state.rooms,rm=>roomSVG(rm,{sel:sel&&sel.kind==='room'&&sel.id===rm.id})));
+  patchLayer($('#l-rack'),keyed(state.racks,r=>rackFrameSVG(r,{sel:sel&&sel.kind==='rack'&&sel.id===r.id})));
+  patchLayer($('#l-dev'),keyed(state.devices,d=>devSVG(d,{sel:d.id===sd||MS.has(d.id),selPort:sp&&sp.dev===d.id?sp.port:null,hl:HL})));
+  patchLayer($('#l-num'),keyed(state.devices,d=>numSVG(d,{})));
   $('#l-pow').innerHTML=powSVG();
   drawCables();
   $('#empty').hidden=state.devices.length+state.racks.length+state.rooms.length>0;
-  lvSel();renderPeers();renderStp();renderComBadges();renderSim();
+  lvSel();renderPeers();renderStp();renderComBadges();renderSim();if(FA.on)FA.on=faRun(FA.on.kind,FA.on.id);renderFail();
   $('#hint').textContent=PL.cur==='demo'?'Beispiel zum Ausprobieren – Änderungen werden nicht gespeichert. Oben links legst du einen eigenen Plan an.':'Port anklicken zeigt die ganze Strecke · Port auf Port ziehen steckt ein Kabel · Geräte in Schränke ziehen';
 }
 function powSVG(){if(!SDV)return '';const d=dev(SDV);if(!d||HID.has(d.id))return '';const pairs=[];
@@ -818,12 +849,12 @@ function powSVG(){if(!SDV)return '';const d=dev(SDV);if(!d||HID.has(d.id))return
     const sx=same?A.x+A.w+(a.rack?RAIL:0):x1,ex=same?B.x+B.w+(b.rack?RAIL:0):x2,dd=same?`M${sx} ${y1}C${sx+90+Math.abs(y2-y1)*.25} ${y1} ${ex+90+Math.abs(y2-y1)*.25} ${y2} ${ex} ${y2}`:`M${x1} ${y1}C${x1+k} ${y1} ${x2-k} ${y2} ${x2} ${y2}`;
     s+=`<path d="${dd}" fill="none" stroke="#111" stroke-width="7" stroke-linecap="round" opacity=".35"/><path d="${dd}" fill="none" stroke="#f43f5e" stroke-width="3.6" stroke-dasharray="10 7" stroke-linecap="round"/><g><circle cx="${same?sx:x1}" cy="${y1}" r="11" fill="#f43f5e" stroke="#111" stroke-width="1.5"/><text x="${same?sx:x1}" y="${y1+4.5}" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">${t==='A+B'?'2':t}</text></g>`}
   return s}
-function drawCables(){const r=cablesSVG({sel:sel&&sel.kind==='cable'?sel.id:null,hl:HL});$('#l-hit').innerHTML=r.hit;$('#l-cab').innerHTML=r.vis;$('#l-plug').innerHTML=r.plug;$('#l-lab').innerHTML=r.lab;hov=null}
+function drawCables(){if(hov)setHov(null);const r=cablesSVG({sel:sel&&sel.kind==='cable'?sel.id:null,hl:HL,keyed:true});patchLayer($('#l-hit'),r.hit);patchLayer($('#l-cab'),r.vis);patchLayer($('#l-plug'),r.plug);patchLayer($('#l-lab'),r.lab);hov=null}
 function chip(d){const st=STY[d.style]||STY.host,rack=KIND[d.kind].rack,bg=rack?`linear-gradient(${st.g[0]},${st.g[1]})`:'#f4f5f7',fg=rack?(st.text||'#1d2126'):'#1d2126';return `<i class="cs" style="background:${bg};color:${fg}"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${KICON[d.kind]}</svg></i>`}
 function objChip(k,bg,fg){return `<i class="cs" style="background:${bg};color:${fg}"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${KICON[k]}</svg></i>`}
 const norm=t=>String(t||'').toLocaleLowerCase('de-DE').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/ß/g,'ss');
 function hay(d){const r=d.rack&&rackOf(d.rack),rm=devRoom(d),c=catOf(d)[1];
-  return norm([d.name,KIND[d.kind].n,c,(d.kind==='host'||d.kind==='net')?subLbl(d):'',d.user,d.location,d.ip,d.mac,d.notes,r?r.name:'',rm?rm.name:'',(STY[d.style]||{}).n,d.year,(z=>z&&z.s==='eol'?'eol end of life':z&&z.s==='old'?'veraltet':'')(lcs(d))].join(' '))}
+  return norm([d.name,KIND[d.kind].n,c,(d.kind==='host'||d.kind==='net')?subLbl(d):'',d.user,d.location,d.ip,d.mac,d.notes,d.sn,d.inv,d.fwv,d.model,r?r.name:'',rm?rm.name:'',(STY[d.style]||{}).n,d.year,(z=>z&&z.s==='eol'?'eol end of life':z&&z.s==='old'?'veraltet':'')(lcs(d))].join(' '))}
 const qtok=q=>norm(q).split(/\s+/).filter(Boolean);
 const hit=(h,T)=>T.every(t=>h.includes(t));
 function mk(text,T){text=String(text||'');if(!T||!T.length)return esc(text);
@@ -836,22 +867,28 @@ function portHits(d,T){const own=norm(d.name+' '+KIND[d.kind].n),out=[];
   for(const p of lay(d).ports){const cf=pconf(d,p.id);if(!cf.label&&!cf.notes)continue;const ph=norm([pname(d,p.id),cf.label,cf.notes].join(' '));
     if(T.some(t=>ph.includes(t))&&hit(ph+' '+own,T))out.push({p,cf})}
   return out}
+/* nur ins DOM schreiben, wenn sich der Inhalt geändert hat */
+function setH(el,h){if(el._h!==h){el.innerHTML=h;el._h=h}}
+/* Auswahl in der linken Liste markieren, ohne die Liste neu aufzubauen */
+function railSel(){const R=$('#rail'),L='#roomlist,#racklist,#catlist,#cablist';R.querySelectorAll(L.split(',').map(x=>x+' button.on').join(',')).forEach(b=>b.classList.remove('on'));if(!sel)return;
+  const q=sel.kind==='dev'?`[data-dev="${sel.id}"]:not([data-port])`:sel.kind==='port'?`[data-dev="${sel.dev}"]:not([data-port]), [data-dev="${sel.dev}"][data-port="${sel.port}"]`:sel.kind==='room'?`[data-rm="${sel.id}"]`:sel.kind==='rack'?`[data-rk="${sel.id}"]`:sel.kind==='cable'?`#cablist [data-cab="${sel.id}"]`:'';
+  if(q)R.querySelectorAll(q.split(', ').map(x=>L.split(',').map(l=>l+' button'+x).join(',')).join(',')).forEach(b=>b.classList.add('on'))}
 function renderRail(){
   const q=$('#rq').value.trim(),T=qtok(q),S=T.length>0;
   const on=d=>sel&&((sel.kind==='dev'&&sel.id===d.id)||(sel.kind==='port'&&sel.dev===d.id));
-  const item=(d,ph,dm)=>{const hid=HIDL.has(d.id);return `<li><button type="button" data-dev="${d.id}" class="${on(d)?'on':''}${hid?' hid':''}${dm?' dm':''}"${hid?' title="Ausgeblendet – Klick zeigt das Gerät"':''}>${chip(d)}<span><b>${mk(d.name,T)}</b><small>${mk(subline(d),T)}${hid?' · ausgeblendet':''}</small></span><span class="u">${lcPill(d)}${usedPorts(d)}/${total(d)}</span></button>${ph&&ph.length?`<ul class="pms">${ph.slice(0,8).map(({p,cf})=>`<li><button type="button" data-dev="${d.id}" data-port="${p.id}" class="${sel&&sel.kind==='port'&&sel.dev===d.id&&sel.port===p.id?'on':''}"><span class="pn">${esc(pname(d,p.id))}</span><span>${cf.label?`<b>${mk(cf.label,T)}</b>`:''}${cf.notes?`<small>${mk(cf.notes,T)}</small>`:''}</span></button></li>`).join('')}${ph.length>8?`<li class="none">+ ${ph.length-8} weitere Ports</li>`:''}</ul>`:''}</li>`};
+  const item=(d,ph,dm)=>{const hid=HIDL.has(d.id);return `<li><button type="button" data-dev="${d.id}" class="${hid?'hid':''}${dm?' dm':''}"${hid?' title="Ausgeblendet – Klick zeigt das Gerät"':''}>${chip(d)}<span><b>${mk(d.name,T)}</b><small>${mk(subline(d),T)}${hid?' · ausgeblendet':''}</small></span><span class="u">${lcPill(d)}${usedPorts(d)}/${total(d)}</span></button>${ph&&ph.length?`<ul class="pms">${ph.slice(0,8).map(({p,cf})=>`<li><button type="button" data-dev="${d.id}" data-port="${p.id}"><span class="pn">${esc(pname(d,p.id))}</span><span>${cf.label?`<b>${mk(cf.label,T)}</b>`:''}${cf.notes?`<small>${mk(cf.notes,T)}</small>`:''}</span></button></li>`).join('')}${ph.length>8?`<li class="none">+ ${ph.length-8} weitere Ports</li>`:''}</ul>`:''}</li>`};
   // rooms
   const rooms=state.rooms.filter(rm=>!S||hit(norm(rm.name+' '+(rm.notes||'')+' raum'),T));
   $('#n-room').textContent=S?(rooms.length||''):(state.rooms.length||'');
-  $('#roomlist').innerHTML=rooms.length?rooms.map(rm=>{const C=roomContents(rm),hs=C.devs.filter(d=>d.kind==='host').length,nd=C.devs.length-hs;
+  setH($('#roomlist'),rooms.length?rooms.map(rm=>{const C=roomContents(rm),hs=C.devs.filter(d=>d.kind==='host').length,nd=C.devs.length-hs;
     const sub=[C.racks.length?pl(C.racks.length,'Schrank','Schränke'):'',nd?pl(nd,'Gerät','Geräte'):'',hs?pl(hs,'Host','Hosts'):''].filter(Boolean).join(' · ')||'leer';
-    return `<li><button type="button" data-rm="${rm.id}" class="${sel&&sel.kind==='room'&&sel.id===rm.id?'on':''}${FM.has(rm.id)?' hid':''}">${objChip('room',(RCOL[rm.roomc]||RCOL.blau).c,'#fff')}<span><b>${mk(rm.name,T)}</b><small>${sub}${FM.has(rm.id)?' · ausgeblendet':''}</small>${lcCount(C.devs)?`<span class="lcs">${lcCount(C.devs)}</span>`:''}</span></button></li>`}).join(''):S?'':'<li class="none">Noch keine Räume – über „Hinzufügen“ anlegen.</li>';
+    return `<li><button type="button" data-rm="${rm.id}" class="${FM.has(rm.id)?'hid':''}">${objChip('room',(RCOL[rm.roomc]||RCOL.blau).c,'#fff')}<span><b>${mk(rm.name,T)}</b><small>${sub}${FM.has(rm.id)?' · ausgeblendet':''}</small>${lcCount(C.devs)?`<span class="lcs">${lcCount(C.devs)}</span>`:''}</span></button></li>`}).join(''):S?'':'<li class="none">Noch keine Räume – über „Hinzufügen“ anlegen.</li>');
   $('#sec-rooms').hidden=S&&!rooms.length;
   // racks
   const racks=state.racks.filter(r=>{if(!S)return true;const rm=rackRoom(r);return hit(norm([r.name,r.notes,'schrank rack',r.rsize+'"',rm?rm.name:''].join(' ')),T)});
   $('#n-rack').textContent=racks.length||'';
-  $('#racklist').innerHTML=racks.length?racks.map(r=>{const G=rgeom(r),p=RPAL[r.rcolor]||RPAL.schwarz,rm=rackRoom(r);
-    return `<li><button type="button" data-rk="${r.id}" class="${sel&&sel.kind==='rack'&&sel.id===r.id?'on':''}${FR.has(r.id)?' hid':''}">${objChip('rack',p.f,p.txt)}<span><b>${mk(r.name,T)}</b><small>${r.rsize}″ · ${G.heUsed}/${G.n} HE · ${pl(G.devs.length,'Gerät','Geräte')}${rm?' · '+mk(rm.name,T):''}${FR.has(r.id)?' · ausgeblendet':''}</small>${lcCount(G.devs)?`<span class="lcs">${lcCount(G.devs)}</span>`:''}</span></button></li>`}).join(''):S?'':'<li class="none">Noch keine Schränke</li>';
+  setH($('#racklist'),racks.length?racks.map(r=>{const G=rgeom(r),p=RPAL[r.rcolor]||RPAL.schwarz,rm=rackRoom(r);
+    return `<li><button type="button" data-rk="${r.id}" class="${FR.has(r.id)?'hid':''}">${objChip('rack',p.f,p.txt)}<span><b>${mk(r.name,T)}</b><small>${r.rsize}″ · ${G.heUsed}/${G.n} HE · ${pl(G.devs.length,'Gerät','Geräte')}${rm?' · '+mk(rm.name,T):''}${FR.has(r.id)?' · ausgeblendet':''}</small>${lcCount(G.devs)?`<span class="lcs">${lcCount(G.devs)}</span>`:''}</span></button></li>`}).join(''):S?'':'<li class="none">Noch keine Schränke</li>');
   $('#sec-racks').hidden=S?!racks.length:false;
   // devices by category
   const groups=new Map();let nHit=0;
@@ -859,20 +896,21 @@ function renderRail(){
     const [k,n]=catOf(d);if(!groups.has(k))groups.set(k,{n,list:[]});groups.get(k).list.push({d,ph,dh});nHit++}
   const keys=[...catOrder.filter(k=>groups.has(k)),...[...groups.keys()].filter(k=>!catOrder.includes(k))];
   const cmp=(a,b)=>a.d.name.localeCompare(b.d.name,'de',{numeric:true});
-  $('#catlist').innerHTML=keys.length?keys.map(k=>{const g=groups.get(k),open=S||!closedCats.has(k),nh=g.list.filter(x=>HIDL.has(x.d.id)).length;
-    return `<div class="cat"><button type="button" class="cath" data-cat="${k}" aria-expanded="${open}"${S?' disabled':''}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>${esc(g.n)}</span><span class="cnt">${g.list.length}${nh&&!S?` · ${nh} ausgebl.`:''}</span></button>${open?`<ul class="devlist">${g.list.sort(cmp).map(x=>item(x.d,x.ph,x.dh)).join('')}</ul>`:''}</div>`}).join(''):`<p class="none">${S?'Keine Geräte gefunden.':'Noch keine Geräte'}</p>`;
+  setH($('#catlist'),keys.length?keys.map(k=>{const g=groups.get(k),open=S||!closedCats.has(k),nh=g.list.filter(x=>HIDL.has(x.d.id)).length;
+    return `<div class="cat"><button type="button" class="cath" data-cat="${k}" aria-expanded="${open}"${S?' disabled':''}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>${esc(g.n)}</span><span class="cnt">${g.list.length}${nh&&!S?` · ${nh} ausgebl.`:''}</span></button>${open?`<ul class="devlist">${g.list.sort(cmp).map(x=>item(x.d,x.ph,x.dh)).join('')}</ul>`:''}</div>`}).join(''):`<p class="none">${S?'Keine Geräte gefunden.':'Noch keine Geräte'}</p>`);
   $('#n-dev').textContent=S?(nHit?pl(nHit,'Treffer','Treffer'):''):(state.devices.length||'');
   // cables (search only)
   const cabs=S?state.cables.filter(c=>c.label&&hit(norm([c.label,c.notes,cspec(c),pfull(c.a),pfull(c.b)].join(' ')),T)):[];
   $('#sec-cab').hidden=!cabs.length;$('#n-cab').textContent=cabs.length||'';
-  $('#cablist').innerHTML=cabs.slice(0,30).map(c=>`<li><button type="button" data-cab="${c.id}" class="${sel&&sel.kind==='cable'&&sel.id===c.id?'on':''}"><i class="sev info" style="background:${ccolor(c,AN.get(c.id))}"></i><span><b>${mk(c.label,T)}</b> ${esc(pfull(c.a))} ↔ ${esc(pfull(c.b))}</span></button></li>`).join('');
+  setH($('#cablist'),cabs.slice(0,30).map(c=>`<li><button type="button" data-cab="${c.id}"><i class="sev info" style="background:${ccolor(c,AN.get(c.id))}"></i><span><b>${mk(c.label,T)}</b> ${esc(pfull(c.a))} ↔ ${esc(pfull(c.b))}</span></button></li>`).join(''));
   const total_=rooms.length+racks.length+nHit+cabs.length;
   $('#rres').textContent=S?(total_?`${pl(total_,'Treffer','Treffer')} für „${q}“`:`Nichts gefunden für „${q}“`):'';$('#rres').hidden=!S;
   $('#sec-warn').hidden=S;$('#sec-leg').hidden=S;
   // warnings
   const nw=ISS.filter(i=>i.s!=='info').length,ni=ISS.length-nw;
   $('#n-warn').textContent=[nw?nw+' wichtig':'',ni?ni+' Info':''].filter(Boolean).join(' · ');
-  $('#warnlist').innerHTML=ISS.length?ISS.map(i=>{const c=i.c&&state.cables.find(x=>x.id===i.c);return `<li><button type="button" ${i.dv?`data-dv="${i.dv}"`:i.rk?`data-rkw="${i.rk}"`:`data-cab="${i.c}"`}><i class="sev ${i.s}">${SEV[i.s].g}</i><span>${c?`<b>${esc(c.label||'Kabel')}</b> `:''}${esc(i.m)}</span></button></li>`}).join(''):'<li class="none">Keine Hinweise – alles stimmig.</li>';
+  setH($('#warnlist'),ISS.length?ISS.map(i=>{const c=i.c&&state.cables.find(x=>x.id===i.c);return `<li><button type="button" ${i.dv?`data-dv="${i.dv}"`:i.rk?`data-rkw="${i.rk}"`:`data-cab="${i.c}"`}><i class="sev ${i.s}">${SEV[i.s].g}</i><span>${c?`<b>${esc(c.label||'Kabel')}</b> `:''}${esc(i.m)}</span></button></li>`}).join(''):'<li class="none">Keine Hinweise – alles stimmig.</li>');
+  railSel();
 }
 function renderLegend(){
   $('#legend').innerHTML=Object.values(SP).map(s=>`<li><i style="--c:${s.c}"></i>${s.n}</li>`).join('')+`<li><svg width="26" height="8" aria-hidden="true"><path d="M3 4H25" stroke="#5b5b56" stroke-width="4.6" stroke-linecap="round" stroke-dasharray="0.1 7"/></svg>Verlegekabel (Panel-Rückseite)</li><li><i class="dash"></i>Kein Link</li><li><i style="--c:#ffe600;height:8px;outline:1.5px solid #111"></i>Gewählte Strecke</li><li><i class="sev err">!</i>Hinweis am Kabel</li><li><svg width="26" height="12" aria-hidden="true">${bolt(10,1.5)}</svg>PoE</li><li><svg width="26" height="12" aria-hidden="true"><circle cx="13" cy="6" r="5" fill="#2f7de1" stroke="#111" stroke-width="1.4"/></svg>Belegt – Gegenstelle ausgeblendet</li><li><svg width="26" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="9" rx="2" fill="none" stroke="#f08c00" stroke-width="3"/></svg>Veraltet (Kaufjahr)</li><li><svg width="26" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="9" rx="2" fill="none" stroke="#d6312b" stroke-width="3"/></svg>EOL – Lebensende</li><li><svg width="26" height="12" aria-hidden="true"><rect x="1" y="1" width="24" height="10" rx="1.5" fill="#fff" stroke="#000" stroke-opacity=".35"/></svg>Port-Beschriftung (Patchpanel)</li>`;
@@ -893,6 +931,7 @@ function fieldsHTML(d,m,part,scope,rowsO){
     if(f.t==='num')return fld(id,f.l,`<input id="${id}" ${A(k)} type="number" min="${f.min}" max="${f.max}" step="${f.step||1}" inputmode="numeric" value="${esc(d[k]??'')}"${f.ph?` placeholder="${esc(typeof f.ph==='function'?f.ph(d):f.ph)}"`:''}>`);
     if(f.t==='sel'){const se=`<select id="${id}" ${A(k)}>${opts(fo(f,d),d[k]??'')}</select>`;if(k!=='style'||!STY[d.style])return fld(id,f.l,se);const g=STY[d.style].g;return fld(id,f.l,`<span class="stysel"><i class="stysw" style="background:linear-gradient(${g[0]},${g[1]})" aria-hidden="true"></i>${se}</span>`)}
     if(f.t==='col'){const o=fo(f,d);return `<fieldset class="sw"><legend>${f.l}</legend>${o.map(([v,t,c])=>`<label title="${esc(t)}"><input type="radio" name="${m}-${k}" ${A(k)} value="${esc(v)}" aria-label="${esc(t)}"${String(d[k])===String(v)?' checked':''}><span style="--c:${c}"></span></label>`).join('')}</fieldset>`}
+    if(f.t==='date')return fld(id,f.l,`<input id="${id}" ${A(k)} type="date" min="1990-01-01" max="2100-12-31" value="${esc(d[k]??'')}">`);
     if(f.t==='chk')return `<label class="chk"><input type="checkbox" id="${id}" ${A(k)}${d[k]?' checked':''}> ${f.l}</label>`;
     if(f.t==='seg'){const o=fo(f,d);return `<fieldset class="seg" style="grid-template-columns:repeat(${o.length>3?(o.length%3===0?3:2):o.length},minmax(0,1fr))"><legend>${f.l}</legend>${o.map(([v,t])=>`<label><input type="radio" name="${m}-${k}" ${A(k)} value="${esc(v)}"${String(d[k])===String(v)?' checked':''}><span>${esc(t)}</span></label>`).join('')}</fieldset>`}
     if(f.t==='pc')return `<fieldset class="pcs-f"><legend>Ports</legend><div class="pcs">${KIND[d.kind].types.map(t=>{const lab=t==='mgmt'?(STY[d.style].mg||'Mgmt')+'-Port':t==='kj'?'Buchsen':PT[t].n,mx=maxc(d,t),v=d.pc[t]||0,iid=id+'-'+t,at=m==='a'?`data-k="pc.${t}"`:`data-f="${scope}.pc.${t}"`;
@@ -979,7 +1018,22 @@ const srcCap=d=>d.kind==='ups'?(+d.uw||upsCap(d)):AMPW[d.amp]||3680;
 function feedsOf(d){if(!pwrDev(d))return [];const f=[d.pa];if(d.psu==='2'&&d.kind!=='pdu')f.push(d.pb);return f.filter(id=>id&&isSrc(dev(id))&&id!==d.id)}
 function srcOpts(d){const bad=new Set([d.id]);if(d.kind==='pdu'){let ch=true;while(ch){ch=false;for(const x of state.devices)if(x.kind==='pdu'&&!bad.has(x.id)&&bad.has(x.pa)){bad.add(x.id);ch=true}}}
   return [['','Steckdose / nicht erfasst'],...state.devices.filter(x=>isSrc(x)&&!bad.has(x.id)).map(x=>[x.id,`${x.name} (${x.kind==='ups'?'USV':'PDU'})`])]}
-function poeLoad(d){if(d.kind!=='switch')return 0;let w=0;for(const p of lay(d).ports){if(p.type!=='rj45'||!ppoe(d,p.id))continue;const c=cabOf(d.id,p.id,'f');if(!c)continue;const ch=AN.get(c.id)&&AN.get(c.id).ch;if(!ch)continue;const me=e=>e&&e.d===d.id&&e.p===p.id,far=me(ch.A)?ch.B:me(ch.B)?ch.A:null,x=far&&dev(far.d);if(x&&needsPoe(x))w+=x.kind==='ap'?{af:13,at:25,bt:45}[x.poeStd]||25:x.sub==='camera'?8:x.sub==='phone'?6:10}return w}
+/* PoE: typischer Bedarf der angeschlossenen Geräte und die Leistung, die der Switch je Klasse höchstens bereitstellen muss */
+const POEMAX={af:15.4,at:30,bt:60};
+function poeInfo(d){if(!d||d.kind!=='switch')return null;const list=[];let typ=0,max=0;
+  for(const p of lay(d).ports){if(p.type!=='rj45'||!ppoe(d,p.id))continue;const c=cabOf(d.id,p.id,'f');if(!c)continue;const i=AN.get(c.id),ch=i&&i.ch;if(!ch)continue;
+    const me=e=>e&&e.d===d.id&&e.p===p.id,far=me(ch.A)?ch.B:me(ch.B)?ch.A:null,x=far&&dev(far.d);if(!x||!needsPoe(x))continue;
+    const t=x.kind==='ap'?{af:13,at:25,bt:45}[x.poeStd]||25:x.sub==='camera'?8:x.sub==='phone'?6:10,m=x.kind==='ap'?POEMAX[x.poeStd]||30:15.4;typ+=t;max+=m;list.push({x,p,t,m})}
+  return {list,typ,max,budget:+d.poeW||0}}
+function poeLoad(d){const P=poeInfo(d);return P?P.typ:0}
+const w1=x=>de(String(Math.round(x*10)/10));
+function poeHTML(d){const P=poeInfo(d);if(!P||!(P.list.length||P.budget||d.poe))return '';
+  let h='<h3>PoE</h3>'+fieldsHTML(d,'i',null,'dev',['poeW']);
+  if(P.budget){const pct=P.typ/P.budget*100,col=pct>100?'#d0342c':pct>=90?'#f08c00':'#16a34a';
+    h+=`<div class="pload"><div class="pbar"><i style="width:${Math.min(100,pct).toFixed(1)}%;background:${col}"></i></div><b>ca. ${w1(P.typ)} W von ${w1(P.budget)} W · ${Math.round(pct)} %</b><span>${!P.list.length?'Noch keine PoE-Geräte angeschlossen':P.max>P.budget?`Ziehen alle Geräte ihre volle Klassenleistung (${w1(P.max)} W), reicht das Budget nicht`:`Reicht auch bei voller Klassenleistung (${w1(P.max)} W)`}</span></div>`}
+  else h+=`<p class="note">${P.list.length?`Ca. ${w1(P.typ)} W für ${pl(P.list.length,'PoE-Gerät','PoE-Geräte')}, nach Klasse höchstens ${w1(P.max)} W. `:'Noch keine PoE-Geräte angeschlossen. '}PoE-Budget aus dem Datenblatt eintragen, dann prüft die App die Auslastung.</p>`;
+  if(P.list.length)h+=`<ul class="rcont">${P.list.map(x=>`<li><button type="button" class="link" data-act="seldev" data-id="${x.x.id}">${esc(x.x.name)}</button> <small>${esc(pname(d,x.p.id))} · ca. ${w1(x.t)} W · Klasse bis ${w1(x.m)} W</small></li>`).join('')}</ul>`;
+  return h}
 function estW(d){const n=t=>d.pc[t]||0;
   if(d.kind==='switch')return Math.round(25+.8*n('rj45')+1.5*(n('sfp')+n('sfpp')+n('sfp28'))+6*(n('qsfpp')+n('qsfp28'))+poeLoad(d));
   if(d.kind==='fw')return Math.round(30+.8*n('rj45')+1.5*(n('sfp')+n('sfpp')+n('sfp28'))+6*n('qsfp28'));
@@ -995,9 +1049,16 @@ function powerCalc(){PW=new Map();const memo=new Map(),busy=new Set();
     busy.delete(src.id);const cap=srcCap(src),r={load,list,cap,pct:cap?load/cap*100:0,plugs:list.length};if(src.kind==='ups'&&+src.bat&&load>0)r.min=Math.min(999,Math.round(+src.bat*.9/load*60));memo.set(src.id,r);return r};
   for(const d of state.devices)if(isSrc(d))PW.set(d.id,L(d));return W}
 let devW=d=>+d.watt||estW(d);
+/* Inventar: Seriennummer, Inventarnummer, Firmware, Garantie, Weboberfläche */
+const MGMT=d=>['switch','fw','net','server','ups','pdu','ap'].includes(d.kind);
+const webUrl=d=>d.web||(d.ip&&MGMT(d)&&ip2n(d.ip)!=null?'https://'+d.ip:'');
+function wtyState(d){if(!d.wty)return null;const td=new Date().toISOString().slice(0,10),soon=new Date(Date.now()+90*864e5).toISOString().slice(0,10);return d.wty<td?'abgelaufen':d.wty<=soon?'läuft bald ab':'gültig'}
+function invHTML(d){const u=webUrl(d),w=wtyState(d);
+  return `<h3>Inventar</h3>${fieldsHTML(d,'i',null,'dev',[['sn','inv'],['fwv','wty'],'web'])}${w&&w!=='gültig'?`<p class="note"><span class="wtag">${w==='abgelaufen'?'Garantie abgelaufen':'Garantie läuft bald ab'}</span></p>`:''}${u?`<div class="row"><a class="btn" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Weboberfläche öffnen</a></div>`:''}`}
 function powerHTML(d){if(!(pwrDev(d)||isSrc(d)))return d.kind==='ap'?'<h3>Stromversorgung</h3><p class="note">Wird per PoE vom Switch versorgt.</p>':'';
   const rows=d.kind==='ups'?['uw','bat']:d.kind==='pdu'?['pa']:d.kind==='host'?['watt','pa']:['watt','psu',['pa','pb']];
   let h='<h3>Stromversorgung</h3>'+fieldsHTML(d,'i',null,'dev',rows);
+  if(d.kind==='switch')h=poeHTML(d)+h;
   if(pwrDev(d)&&d.kind!=='pdu'){const f=feedsOf(d);h+=`<p class="note">${+d.watt?d.watt+' W':'Etwa '+estW(d)+' W (geschätzt'+(d.kind==='switch'&&poeLoad(d)?', davon '+poeLoad(d)+' W PoE':'')+')'}${f.length?' · versorgt über '+f.map(id=>esc(dev(id).name)).join(' + '):' · keine USV/PDU zugeordnet'}</p>`}
   const P=PW.get(d.id);if(P){const col=P.pct>100?'#d0342c':P.pct>=80?'#f08c00':'#16a34a';
     h+=`<div class="pload"><div class="pbar"><i style="width:${Math.min(100,P.pct).toFixed(1)}%;background:${col}"></i></div><b>${Math.round(P.load)} W von ${P.cap} W · ${Math.round(P.pct)} %</b><span>${d.kind==='pdu'?`${P.plugs} von ${(+d.o13||0)+(+d.o19||0)} Steckdosen belegt · ${de(String(+(P.load/230).toFixed(1)))} A`:P.min!=null?`Laufzeit ca. ${P.min} min`:'Akku (Wh) eintragen, um die Laufzeit zu schätzen'}</span></div>`;
@@ -1046,7 +1107,8 @@ function inspDev(d){
   ${lcBox(d)}
   ${fieldsHTML(d,'i')}
   ${fld('f-notes','Notizen',`<textarea id="f-notes" data-f="dev.notes" rows="2" maxlength="500">${esc(d.notes)}</textarea>`)}
-  <div class="row"><button type="button" class="btn" data-act="dup">Duplizieren</button><button type="button" class="btn" data-act="tplsave">Als Vorlage</button>${store.kind==='server'?`<button type="button" class="btn" data-act="qr" data-k="dev" data-id="${d.id}">QR-Code</button>`:''}${hideBtn(d.id)}<button type="button" class="btn danger" data-act="deldev">Löschen</button></div>
+  <div class="row"><button type="button" class="btn" data-act="dup">Duplizieren</button><button type="button" class="btn" data-act="tplsave">Als Vorlage</button><button type="button" class="btn" data-act="fail" data-k="dev" data-id="${d.id}">Ausfall simulieren</button>${store.kind==='server'?`<button type="button" class="btn" data-act="qr" data-k="dev" data-id="${d.id}">QR-Code</button>`:''}${hideBtn(d.id)}<button type="button" class="btn danger" data-act="deldev">Löschen</button></div>
+  ${invHTML(d)}
   ${comHTML(d)}
   ${netHTML(d,L)}
   ${stpHTML(d)}
@@ -1064,7 +1126,7 @@ function inspRack(r){
   return `<div class="ih"><span class="kind">Schrank${rr?' · '+esc(rr.name):''}</span><h2 id="ih-t">${esc(r.name)}</h2><p class="sub">${r.rsize}″ · ${G.n} HE${r.minHe?'':' · wächst beim Einbauen mit'} · ${G.heUsed} HE belegt</p></div>
   ${fieldsHTML(r,'i',null,'rack')}
   ${fld('f-notes','Notizen',`<textarea id="f-notes" data-f="rack.notes" rows="2" maxlength="500">${esc(r.notes)}</textarea>`)}
-  <div class="row"><button type="button" class="btn pri" data-act="addin" data-id="${r.id}">Gerät einbauen</button>${hideBtn(r.id)}<button type="button" class="btn danger" data-act="delrack">Löschen</button></div>
+  <div class="row"><button type="button" class="btn pri" data-act="addin" data-id="${r.id}">Gerät einbauen</button><button type="button" class="btn" data-act="fail" data-k="rack" data-id="${r.id}">Ausfall simulieren</button>${hideBtn(r.id)}<button type="button" class="btn danger" data-act="delrack">Löschen</button></div>
   <h3>Belegung</h3><div class="scroll"><table class="ptab"><thead><tr><th>HE</th><th>Gerät</th><th>Typ</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${auditHTML(r)}`;
 }
@@ -1079,7 +1141,7 @@ function inspRoom(rm){
   <div class="stats"><div><b>${C.racks.length}</b><span>${C.racks.length===1?'Schrank':'Schränke'}</span></div><div><b>${nd}</b><span>Geräte</span></div><div><b>${hs.length}</b><span>Hosts</span></div></div>
   ${fieldsHTML(rm,'i',null,'room')}
   ${fld('f-notes','Notizen',`<textarea id="f-notes" data-f="room.notes" rows="2" maxlength="500">${esc(rm.notes)}</textarea>`)}
-  <div class="row"><button type="button" class="btn" data-act="fitroom"${its.length?'':' disabled'}>An Inhalt anpassen</button>${hideBtn(rm.id)}<button type="button" class="btn danger" data-act="delroom">Löschen</button></div>
+  <div class="row"><button type="button" class="btn" data-act="fitroom"${its.length?'':' disabled'}>An Inhalt anpassen</button><button type="button" class="btn" data-act="fail" data-k="room" data-id="${rm.id}">Ausfall simulieren</button>${hideBtn(rm.id)}<button type="button" class="btn danger" data-act="delroom">Löschen</button></div>
   ${C.racks.length?`<h3>Schränke im Raum</h3><ul class="rcont">${C.racks.map(r=>{const G=rgeom(r);return `<li><button type="button" class="link" data-act="selrack" data-id="${r.id}">${esc(r.name)}</button> <small>${r.rsize}″ · ${G.heUsed}/${G.n} HE</small>${G.devs.length?`<ul>${G.devs.map(d=>`<li>${lnk(d)} <small>${esc(heTxt(d))}</small></li>`).join('')}</ul>`:''}</li>`}).join('')}</ul>`:''}
   ${gk.length?`<h3>${C.racks.length?'Außerhalb der Schränke':'Im Raum'}</h3><ul class="rcont">${gk.map(k=>{const g=groups.get(k);return `<li><small>${esc(g.n)} · ${g.l.length}</small><ul>${g.l.map(d=>`<li>${lnk(d)}${d.user?` <small>${esc(d.user)}</small>`:''}${HID.has(d.id)?' <small>· ausgeblendet</small>':''}</li>`).join('')}</ul></li>`}).join('')}</ul>`:''}
   ${!C.racks.length&&!loose.length?'<p class="note">Der Raum ist noch leer. Ziehe Schränke oder Geräte hinein – sie wandern dann beim Verschieben mit.</p>':''}
@@ -1156,7 +1218,7 @@ function inspCab(c){
   h+=fld('f-cnotes','Notiz',txa('f-cnotes','cab.notes',c.notes));
   if(inf.ch.steps.length>1)h+='<h3>Strecke von Ende zu Ende</h3>'+pathHTML(inf.ch);
   h+=`<h3>Prüfung</h3>${inf.iss.length?`<ul class="iss">${inf.iss.map(([s,m])=>`<li><i class="sev ${s}">${SEV[s].g}</i><span>${esc(m)}</span></li>`).join('')}</ul>`:'<p class="ok">Keine Auffälligkeiten.</p>'}`;
-  return h+`<button type="button" class="btn danger wide" data-act="delcab" data-id="${c.id}">Kabel entfernen</button>`+auditHTML(c);
+  return h+`<div class="row"><button type="button" class="btn" data-act="fail" data-k="cable" data-id="${c.id}">Ausfall simulieren</button><button type="button" class="btn danger" data-act="delcab" data-id="${c.id}">Kabel entfernen</button></div>`+auditHTML(c);
 }
 
 /* ================= edits ================= */
@@ -1306,6 +1368,8 @@ function applyField(el,live){
     if(k==='he'||k==='wan')v=parseInt(v,10)||0;
     if(k==='he')v=clamp(v,1,KIND[d.kind].maxHe);
     if(fd.t==='text')v=String(v).slice(0,fd.max);
+    if(fd.t==='date'){v=/^\d{4}-\d{2}-\d{2}$/.test(v)?v:'';keep=false}
+    if(k==='web'){if(live)return;v=String(v).trim();if(/^(javascript|data|vbscript|file|blob|about):/i.test(v))v='';else if(v&&!/^https?:\/\//i.test(v))v='https://'+v;if(v&&!/^https?:\/\/[^\s"'<>]+$/i.test(v))v='';el.value=v;keep=false}
     if((fd.t==='sel'||fd.t==='seg'||fd.t==='col')&&!fo(fd,d).some(([x])=>String(x)===String(v)))return;
     if(d[k]===v)return;ck('dev'+k+d.id);const gr=d.rack&&rackOf(d.rack),gh=gr?rgeom(gr).H:0;const ov=d[k];d[k]=v;
     if(k==='poe')for(const pc of Object.values(d.ports))delete pc.poe;
@@ -1362,7 +1426,10 @@ function applyField(el,live){
 
 /* ================= view ================= */
 const stage=$('#stage'),cv=$('#cv'),world=$('#world');
-function applyView(){if(SIM.res||STP.pr.size||TK.items.length)simScale();if(LV.peers.size){cancelAnimationFrame(LV.raf);LV.raf=requestAnimationFrame(renderPeers)}world.setAttribute('transform',`translate(${view.x.toFixed(1)} ${view.y.toFixed(1)}) scale(${view.z.toFixed(4)})`);stage.style.backgroundSize=`${20*view.z}px ${20*view.z}px`;stage.style.backgroundPosition=`${view.x}px ${view.y}px`;$('#z-lbl').textContent=Math.round(view.z*100)+' %'}
+/* Große Pläne: punktierte Verlegekabel kosten beim Zoomen/Verschieben viel Zeichenzeit – solange sich die Ansicht bewegt
+   (und bei sehr kleinem Zoom, wo die Punkte ohnehin verschwimmen) werden sie als halbtransparente Linie gezeichnet */
+let MOVT=0;function motion(){if(state.cables.length<150)return;cv.classList.add('moving');clearTimeout(MOVT);MOVT=setTimeout(()=>cv.classList.remove('moving'),200)}
+function applyView(){if(SIM.res||STP.pr.size||TK.items.length)simScale();cv.classList.toggle('lod',view.z<.3);motion();if(LV.peers.size){cancelAnimationFrame(LV.raf);LV.raf=requestAnimationFrame(renderPeers)}world.setAttribute('transform',`translate(${view.x.toFixed(1)} ${view.y.toFixed(1)}) scale(${view.z.toFixed(4)})`);stage.style.backgroundSize=`${20*view.z}px ${20*view.z}px`;stage.style.backgroundPosition=`${view.x}px ${view.y}px`;$('#z-lbl').textContent=Math.round(view.z*100)+' %'}
 function bbox(){const B=contentBox(true)||{x1:0,y1:0,x2:400,y2:300};let {x1,y1,x2,y2}=B;
   for(const rt of routes().values()){const ps=rt.pts?rt.pts.map(([x,y])=>({x,y})):[];for(let t=0;t<=1.001;t+=.05)ps.push(rt.at(t));for(const p of ps){x1=Math.min(x1,p.x);y1=Math.min(y1,p.y);x2=Math.max(x2,p.x);y2=Math.max(y2,p.y)}}
   return {x1,y1,x2,y2}}
@@ -1447,7 +1514,7 @@ function onDrag(e){
   if(drag.kind==='port')updateWire(e,w);
 }
 function startDrag(){
-  hideTip();setHov(null);
+  hideTip();setHov(null);invLayers();
   if(drag.kind==='pan')cv.classList.add('panning');
   if(drag.kind==='dev'||drag.kind==='rack'||drag.kind==='room'||drag.kind==='resize')ck();
   if(drag.kind==='dev'&&MS.has(drag.id)&&MS.size>1&&!dev(drag.id).rack)drag.grp=[...MS].map(dev).filter(x=>x&&!x.rack).map(x=>({d:x,x:x.x,y:x.y}));
@@ -1473,7 +1540,7 @@ function updateWire(e,w){
   const A=endPos(drag.fixed),B=pe&&ok?endPos(t):{x:w.x,y:w.y,dir:0},D=pathD(cpath(A,B));
   $('#tmp').setAttribute('d',D);$('#tmpE').setAttribute('d',D);
 }
-function endDrag(e,cancel){
+function endDrag(e,cancel){if(drag&&drag.moved)invLayers();
   if(!drag)return;const g=drag;drag=null;cancelAnimationFrame(raf);
   cv.classList.remove('wiring','panning');try{cv.releasePointerCapture(g.pid)}catch(_){}
   $('#tmpw').style.display='none';snapShow(null);if(g.tEl)g.tEl.classList.remove('tgt-ok','tgt-bad');
@@ -1529,6 +1596,7 @@ ic.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');
   if(b){const a=b.dataset.act;
     if(a==='dup')dupDev(dev(sel.id));else if(a==='deldev')delDev(dev(sel.id));
+    else if(a==='fail'){faStart(b.dataset.k,b.dataset.id)}
     else if(a==='tkcom'){tkShow('com',sel.id)}else if(a==='tkall'){TK.filter='all';tkShow('com')}
     else if(a==='ping'){const t=SIM.pick[sel.id]||($('#f-ping')||{}).value;if(t)simStart(sel.id,t)}else if(a==='pingx')simClear();
     else if(a==='selcab')select({kind:'cable',id:b.dataset.id});else if(a==='delcab')delCable(b.dataset.id);
@@ -1624,6 +1692,7 @@ document.addEventListener('keydown',e=>{
     if(!$('#menu').hidden){toggleMenu(false);return}
     if(!$('#plmenu').hidden){togglePlans(false);return}
     if(drag){endDrag(e,true);return}
+    if(FA.on&&!sel){faStop();return}
     if(sel)select(null);return}
   const t=e.target;if(/INPUT|TEXTAREA|SELECT/.test(t.tagName)||!$('#modal').hidden)return;
   const mod=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();
@@ -1649,7 +1718,7 @@ document.addEventListener('keydown',e=>{
 /* ================= menu, export, import ================= */
 function buildMenu(){
   const can=!!DL;
-  const items=[['json',can?'Projekt speichern (.json)':'Projekt als JSON kopieren'],['open','Projekt laden …'],['-'],['csv',can?'Patchliste als CSV':'Patchliste kopieren (CSV)'],['csv2',can?'Patchlegung als CSV':'Patchlegung kopieren (CSV)'],['svg',can?'Plan als SVG-Bild':'Plan als SVG kopieren']];
+  const items=[['json',can?'Projekt speichern (.json)':'Projekt als JSON kopieren'],['open','Projekt laden …'],['devimport','Geräte importieren (CSV, Nmap) …'],['-'],['csv',can?'Patchliste als CSV':'Patchliste kopieren (CSV)'],['csv2',can?'Patchlegung als CSV':'Patchlegung kopieren (CSV)'],['svg',can?'Plan als SVG-Bild':'Plan als SVG kopieren']];
   if(can)items.push(['png','Plan als PNG-Bild']);
   items.push(['-'],['pdf','PDF-Dokumentation'],['labels','Etiketten drucken …'],['-'],['versions','Versionsverlauf …'],['-'],['new','Neuer Plan …'],['example','Beispiel (Tutorial) öffnen']);
   $('#menu').innerHTML=items.map(([k,t])=>k==='-'?'<hr>':`<button type="button" role="menuitem" data-m="${k}">${t}</button>`).join('');
@@ -1666,6 +1735,7 @@ async function menuAct(m){
   if(m==='versions')return openVersions();
   if(m==='pdf')return makeDoc();
   if(m==='labels')return openLabels();
+  if(m==='devimport')return openDevImport();
   if(m==='example')return openPlan('demo');
   if(m==='new')return planDialog('new');
 }
@@ -1770,6 +1840,8 @@ function importText(t){
   let s;try{s=sanitize(JSON.parse(t))}catch(_){const m=$('#m-err');if(m)m.textContent='Das ist keine gültige Projektdatei dieser App.';else toast('Keine gültige Projektdatei');return}
   closeModal();setMode('plan');createPlan(s.name&&s.name!=='Netzwerk'?s.name:W('Importierter Plan'),s);
 }
+/* Obergrenzen je Plan – großzügig, damit beim Laden, Rückgängig oder Wiederherstellen nie still etwas wegfällt */
+const LIM={dev:5000,cab:20000,rack:500,room:500};
 function sanitize(o){
   if(!o||typeof o!=='object'||!Array.isArray(o.devices))throw new Error('bad');
   const S=(v,n)=>typeof v==='string'?v.slice(0,n):typeof v==='number'?String(v).slice(0,n):'';
@@ -1779,15 +1851,15 @@ function sanitize(o){
   const ov_=o.view||{};
   const out={v:3,name:S(o.name,80)||'Netzwerk',devices:[],cables:[],racks:[],rooms:[],view:{labelMode:pick(ov_.labelMode,['num','spec','off'],ov_.labels===false?'off':'num'),colorBy:ov_.colorBy==='cable'?'cable':'speed',psep:pick(ov_.psep,['.','/','-'],'.'),pfree:!!ov_.pfree,hide:{cats:[],ids:[]},topoHosts:pick(ov_.topoHosts,['single','group','off'],''),topoColor:pick(ov_.topoColor,['speed','vlan'],'speed'),topoNet:pick(ov_.topoNet,['all','net'],'all'),stp:!!ov_.stp},life:{old:N(o.life&&o.life.old,1,50,5),eol:N(o.life&&o.life.eol,1,60,10)},updated:Number(o.updated)||0,demo:!!o.demo};
   const oids=new Set();
-  for(const r of (Array.isArray(o.racks)?o.racks:[]).slice(0,60)){if(!r||typeof r!=='object')continue;const id=okId(r.id)&&!oids.has(r.id)?r.id:'k'+rid();oids.add(id);out.racks.push({id,name:S(r.name,60)||'Schrank',rsize:pick(r.rsize,['19','10'],'19'),minHe:N(r.minHe,0,60,0),rcolor:pick(r.rcolor,['schwarz','grau'],'schwarz'),location:S(r.location,60),notes:S(r.notes,500),x:N(r.x,-50000,50000,40),y:N(r.y,-50000,50000,40)})}
-  for(const m of (Array.isArray(o.rooms)?o.rooms:[]).slice(0,60)){if(!m||typeof m!=='object')continue;const id=okId(m.id)&&!oids.has(m.id)?m.id:'m'+rid();oids.add(id);out.rooms.push({id,name:S(m.name,60)||'Raum',roomc:pick(m.roomc,Object.keys(RCOL),'blau'),x:N(m.x,-50000,50000,0),y:N(m.y,-50000,50000,0),w:N(m.w,300,30000,1600),h:N(m.h,200,30000,1100),notes:S(m.notes,500)})}
+  for(const r of (Array.isArray(o.racks)?o.racks:[]).slice(0,LIM.rack)){if(!r||typeof r!=='object')continue;const id=okId(r.id)&&!oids.has(r.id)?r.id:'k'+rid();oids.add(id);out.racks.push({id,name:S(r.name,60)||'Schrank',rsize:pick(r.rsize,['19','10'],'19'),minHe:N(r.minHe,0,60,0),rcolor:pick(r.rcolor,['schwarz','grau'],'schwarz'),location:S(r.location,60),notes:S(r.notes,500),x:N(r.x,-50000,50000,40),y:N(r.y,-50000,50000,40)})}
+  for(const m of (Array.isArray(o.rooms)?o.rooms:[]).slice(0,LIM.room)){if(!m||typeof m!=='object')continue;const id=okId(m.id)&&!oids.has(m.id)?m.id:'m'+rid();oids.add(id);out.rooms.push({id,name:S(m.name,60)||'Raum',roomc:pick(m.roomc,Object.keys(RCOL),'blau'),x:N(m.x,-50000,50000,0),y:N(m.y,-50000,50000,0),w:N(m.w,300,30000,1600),h:N(m.h,200,30000,1100),notes:S(m.notes,500)})}
   const ids=new Set(),rIds=new Set(out.racks.map(r=>r.id));
-  for(const d of o.devices.slice(0,150)){
+  for(const d of o.devices.slice(0,LIM.dev)){
     if(!d||typeof d!=='object')continue;
     const fwOld=(d.kind==='host'&&d.sub==='fw')||(d.kind==='net'&&d.sub==='firewall');
     const kind=fwOld?'fw':KIND[d.kind]?d.kind:'switch',K=KIND[kind],id=okId(d.id)&&!ids.has(d.id)?d.id:'d'+rid();ids.add(id);
     const x=mkDev(kind,{id});
-    x.name=S(d.name,40)||K.n;for(const k of ['model','role','location','ip','user','mac'])x[k]=S(d[k],F[k].max);x.notes=S(d.notes,500);
+    x.name=S(d.name,40)||K.n;for(const k of ['model','role','location','ip','user','mac','sn','inv','fwv'])x[k]=S(d[k],F[k].max);x.wty=typeof d.wty==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d.wty)?d.wty:'';x.web=typeof d.web==='string'&&/^https?:\/\/[^\s"'<>]+$/i.test(d.web.trim())?d.web.trim().slice(0,200):'';x.notes=S(d.notes,500);
     x.style=K.styles.includes(d.style)?d.style:K.styles[0];
     x.x=N(d.x,-50000,50000,40);x.y=N(d.y,-50000,50000,40);
     x.size=K.rack?pick(d.size,kind==='ups'?['frei','19']:['frei','10','19'],d.pc?x.size:'frei'):'frei';x.he=N(d.he,1,K.maxHe||1,x.he);x.rows=pick(d.rows,['auto','1','2'],'auto');x.pnum=pick(d.pnum,['col','colr','row','rowr'],'col');x.ptag=S(d.ptag,12);
@@ -1800,7 +1872,7 @@ function sanitize(o){
         x.raids.push({id:okId(r.id)&&!x.raids.some(q=>q.id===r.id)?r.id:'r'+rid(),name:S(r.name,30)||'Verbund',lvl:RAIDL[r.lvl]?r.lvl:'5',col:N(r.col,0,RAIDC.length-1,x.raids.length%RAIDC.length),disks:ds})}}
     x.rj45Speed=pick(d.rj45Speed,PT.rj45.sp,'1G');x.poe=!!d.poe;x.cat=CAT[d.cat]?d.cat:'cat6a';x.shield=d.shield!==false;x.fg=FG[d.fg]?d.fg:'os2';x.pol=pick(d.pol,['UPC','APC'],'UPC');
     x.wifi=pick(d.wifi,F.wifi.o.map(v=>v[0]),'Wi-Fi 6');x.poeStd=pick(d.poeStd,['af','at','bt'],'at');x.sub=pick(d.sub,(kind==='net'?NETS:HOSTS).map(h=>h[0]),x.sub);x.pd=!!d.pd;
-    x.wan=N(d.wan,0,4,kind==='fw'&&!fwOld?1:0);const NE=(v,a,b)=>v===''||v==null||!Number.isFinite(Number(v))?'':clamp(Math.round(Number(v)),a,b);x.year=NE(d.year,1980,2100);x.watt=NE(d.watt,0,20000);x.psu=d.psu==='2'||d.psu===2?'2':'1';x.pa=okId(d.pa)?d.pa:'';x.pb=okId(d.pb)?d.pb:'';if(kind==='switch'){x.stp=d.stp==='off'?'off':'';x.bprio=d.bprio!==''&&d.bprio!=null&&BPRIO.includes(+d.bprio)&&+d.bprio!==32768?String(+d.bprio):''}x.o13=N(d.o13,0,48,x.o13);x.o19=N(d.o19,0,24,x.o19);x.amp=AMPW[d.amp]?String(d.amp):'16';x.uw=NE(d.uw,100,200000);x.bat=NE(d.bat,10,500000);x.lifeOld=NE(d.lifeOld,1,50);x.lifeEol=NE(d.lifeEol,1,60);x.va=pick(String(d.va),VAS,x.va);x.topo=TOPO[d.topo]?d.topo:x.topo;
+    x.wan=N(d.wan,0,4,kind==='fw'&&!fwOld?1:0);const NE=(v,a,b)=>v===''||v==null||!Number.isFinite(Number(v))?'':clamp(Math.round(Number(v)),a,b);x.year=NE(d.year,1980,2100);x.watt=NE(d.watt,0,20000);x.poeW=kind==='switch'?NE(d.poeW,0,10000):'';x.psu=d.psu==='2'||d.psu===2?'2':'1';x.pa=okId(d.pa)?d.pa:'';x.pb=okId(d.pb)?d.pb:'';if(kind==='switch'){x.stp=d.stp==='off'?'off':'';x.bprio=d.bprio!==''&&d.bprio!=null&&BPRIO.includes(+d.bprio)&&+d.bprio!==32768?String(+d.bprio):''}x.o13=N(d.o13,0,48,x.o13);x.o19=N(d.o19,0,24,x.o19);x.amp=AMPW[d.amp]?String(d.amp):'16';x.uw=NE(d.uw,100,200000);x.bat=NE(d.bat,10,500000);x.lifeOld=NE(d.lifeOld,1,50);x.lifeEol=NE(d.lifeEol,1,60);x.va=pick(String(d.va),VAS,x.va);x.topo=TOPO[d.topo]?d.topo:x.topo;
     const src=d.pc&&typeof d.pc==='object'?d.pc:{rj45:d.rj45,sfp:d.sfp,sfpp:d.sfpp};
     x.pc={};for(const t of K.types){const n=N(src[t],0,maxc(x,t),0);if(n)x.pc[t]=n}
     if(total(x)<minPorts(x))x.pc[K.types.includes('rj45')?'rj45':K.types[0]]=K.types.includes('rj45')?8:24;
@@ -1820,7 +1892,7 @@ function sanitize(o){
    out.vlans.sort((a,b)=>a.id-b.id)}
   if(o.stp&&typeof o.stp==='object'){const t=o.stp;out.stp={maxAge:N(t.maxAge,6,40,20),hello:N(t.hello,1,10,2),fwd:N(t.fwd,4,30,15),method:t.method==='short'?'short':'long'}}
   const used=new Set(),cids=new Set(),byId=Object.fromEntries(out.devices.map(d=>[d.id,d]));
-  for(const c of (Array.isArray(o.cables)?o.cables:[]).slice(0,5000)){
+  for(const c of (Array.isArray(o.cables)?o.cables:[]).slice(0,LIM.cab)){
     if(!c||!c.a||!c.b)continue;
     const mk=e=>{const r={d:String(e.d),p:String(e.p)};if(e.s==='r'&&byId[r.d]&&pexists(byId[r.d],r.p)&&isPas(ptype(r.p)))r.s='r';return r};
     const a=mk(c.a),b=mk(c.b);
@@ -1984,7 +2056,7 @@ function topoSVG(forExport,o){
     const d=n.d,st=STY[d.style]||STY[KIND[d.kind].styles[0]],dark=KIND[d.kind].rack&&st.g&&!['unifi','smc','aruba','host'].includes(st.key),bg=d.kind==='host'||d.kind==='ap'?'#fbfbf9':st.g[0],fg=dark?'#fff':'#16191d',sub=d.ip||d.model||(d.kind==='host'||d.kind==='net'?subLbl(d):KIND[d.kind].n),hv=HVL.get(d.id),z=lcs(d);
     nd+=`<g class="tn" data-tdev="${d.id}"><rect x="${x}" y="${y}" width="${NW}" height="${NH}" rx="10" fill="${bg}" stroke="${hv?vcol(hv):dark?'#000':'#a3a8ae'}" stroke-width="${hv?2.4:1.2}"/>${hv?`<rect x="${x}" y="${y}" width="8" height="${NH}" rx="4" fill="${vcol(hv)}"/>`:''}${p.loose?`<rect x="${x}" y="${y}" width="${NW}" height="${NH}" rx="10" fill="none" stroke="#d0342c" stroke-dasharray="4 3"/>`:''}
       <g transform="translate(${x+14} ${y+11}) scale(1.15)" fill="none" stroke="${fg}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${KICON[d.kind]}</g>
-      <text x="${x+44}" y="${y+25}" font-size="13.5" font-weight="700" fill="${fg}">${esc(trunc(d.name,17))}</text><text x="${x+44}" y="${y+42}" font-size="11" fill="${dark?'#c3c9d0':'#5b626b'}">${esc(trunc(sub,22))}</text>${stpRootTag(d,x,y,NW)}
+      <text x="${x+44}" y="${y+25}" font-size="13.5" font-weight="700" fill="${fg}">${esc(trunc(d.name,17))}</text><text x="${x+44}" y="${y+42}" font-size="11" fill="${dark?'#c3c9d0':'#5b626b'}">${esc(trunc(sub,22))}</text>${stpRootTag(d,x,y,NW)}${forExport?'':faTopo(d.id,x,y,NW,NH)}
       ${z&&z.s!=='ok'?`<rect x="${x+NW-40}" y="${y-9}" width="36" height="16" rx="8" fill="${LCC[z.s].c}"/><text x="${x+NW-22}" y="${y+3}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${LCC[z.s].t}">${z.s==='eol'?'EOL':'alt'}</text>`:''}</g>`}
   const pad=40;TB={x:x1-pad,y:y1-pad-50,w:x2-x1+pad*2,h:y2-y1+pad*2+50};
   return {svg:`${ed}${nd}${lab}`,box:TB,M}}
@@ -2023,7 +2095,12 @@ function matRows(){const M=new Map(),add=(g,art,det,n,u)=>{const k=g+'|'+art+'|'
   const ord=['Geräte','Schränke','Patchkabel','Verlegekabel','Direktkabel','Transceiver','Module','Festplatten'];
   const rows=[...M.values()].sort((a,b)=>ord.indexOf(a.g)-ord.indexOf(b.g)||a.art.localeCompare(b.art,'de')||a.det.localeCompare(b.det,'de',{numeric:true})).map(o=>({cells:[o.g,o.u==='m'?de(String(+o.n.toFixed(1))):String(o.n),o.u,o.art,o.det]}));
   return {heads:['Gruppe','Menge','Einheit','Artikel','Details'],rows,num:[1],sub:`${rows.length} Positionen · Kabel ${state.cables.length} · Geräte ${state.devices.length}`}}
-const TTL={kabel:'Patchliste',strecken:'Patchlegung',geraete:'Geräte',netze:'VLANs & IP-Adressen',strom:'Stromversorgung',material:'Materialliste'};
+const TTL={kabel:'Patchliste',strecken:'Patchlegung',geraete:'Geräte',netze:'VLANs & IP-Adressen',strom:'Stromversorgung',material:'Materialliste',ausfall:'Ausfallanalyse',inventar:'Inventar'};
+function invRows(){const byName=(a,b)=>String(a.name).localeCompare(String(b.name),'de',{numeric:true}),D=state.devices.filter(d=>!['patch','fiber'].includes(d.kind)||d.sn||d.inv).sort(byName);
+  const n=D.filter(d=>d.sn||d.inv).length,ex=D.filter(d=>wtyState(d)==='abgelaufen').length,so=D.filter(d=>wtyState(d)==='läuft bald ab').length;
+  return {heads:['Name','Art','Modell','Seriennummer','Inventarnummer','Firmware','Kaufjahr','Garantie bis','Garantie','Ort'],nw:[3,4],
+    rows:D.map(d=>{const w=wtyState(d);return {dv:d.id,cls:w==='abgelaufen'?'over':w==='läuft bald ab'?'high':'',cells:[d.name,KIND[d.kind].n+(d.kind==='host'||d.kind==='net'?' · '+subLbl(d):''),d.model||'',d.sn||'',d.inv||'',d.fwv||'',d.year?String(d.year):'',d.wty?new Date(d.wty+'T00:00:00').toLocaleDateString(LOC):'',w||'',[where(d),devRoom(d)?devRoom(d).name:'',d.location].filter(Boolean).join(' · ')]}}),
+    sub:`${pl(D.length,'Gerät','Geräte')} · ${n} mit Serien- oder Inventarnummer${ex?' · '+ex+' Garantie abgelaufen':''}${so?' · '+so+' läuft bald ab':''}`}}
 function devRows(){const byName=(a,b)=>String(a.name).localeCompare(String(b.name),'de',{numeric:true});
   return [...state.devices].sort((a,b)=>catOrder.indexOf(catOf(a)[0])-catOrder.indexOf(catOf(b)[0])||byName(a,b)).map(d=>{const z=lcs(d),hv=HVL.get(d.id),rm=devRoom(d);
     return {dv:d.id,cells:[d.name,d.kind==='host'||d.kind==='net'?subLbl(d):KIND[d.kind].n,[d.rack?where(d):'',rm?rm.name:''].filter(Boolean).join(' · '),d.model||d.role||'',d.ip||'',hv?vshort(hv):'',`${usedPorts(d)}/${total(d)}`,d.year?`${d.year}${z&&z.s!=='ok'?' · '+LCC[z.s].n:''}`:'',d.user||d.location||'']}})}
@@ -2035,6 +2112,8 @@ function tableData(m){
   if(m==='netze')return {heads:['IP-Adresse','Gerät','Art','VLAN','Subnetz','Status'],rows:ipRows(),sub:''};
   if(m==='strom')return typeof powerRows==='function'?powerRows():{heads:[],rows:[]};
   if(m==='material')return typeof matRows==='function'?matRows():{heads:[],rows:[]};
+  if(m==='ausfall')return faRows();
+  if(m==='inventar')return invRows();
   return {heads:[],rows:[]}}
 function renderTable(){
   const q=$('#q').value.trim().toLowerCase(),T=tableData(tmode),pl_=tmode==='strecken',custom=tmode==='netze'||pl_;
@@ -2048,8 +2127,9 @@ function renderTable(){
   $('#t-sub').textContent=(T.sub||'')+(q?(T.sub?' · ':'')+rows.length+' Treffer':'');
   $('#tscroll').classList.toggle('below',custom);
   $('#pth').innerHTML=`<tr>${T.heads.map(h=>`<th>${h}</th>`).join('')}</tr>`;
+  {const tb=$('#pth').closest('table');if(tb)tb.dataset.tm=tmode}
   const cab=tmode==='kabel',num=T.num||[],nw=T.nw||[];
-  $('#ptb').innerHTML=rows.length?rows.map(r=>`<tr ${r.c?`data-cab="${r.c.id}"`:r.dv?`data-dv="${r.dv}"${r.port?` data-port="${r.port}"`:''}`:''}${r.c||r.dv?' tabindex="0"':''}${r.cls?` class="${r.cls}"`:''}>${r.cells.map((v,i)=>`<td data-l="${T.heads[i]}" class="${cab&&i===0?'lb':num.includes(i)?'n':i===T.link||nw.includes(i)?'nw':''}"><span>${i===T.link?`<i class="dot" style="--c:${cab?ccolor(r.c,AN.get(r.c.id)):(v==='kein Link'||v==='passiv'?'#8a8f96':SP[Object.keys(SP).find(k=>SP[k].n===v)]?.c||'#8a8f96')}"></i>`:''}${tmode==='netze'&&i===5&&v!=='ok'?`<span class="wtag">${esc(v)}</span>`:tmode==='netze'&&i===3&&r.dv&&IPI.get(r.dv)&&IPI.get(r.dv).v?`<i class="dot" style="--c:${vcol(IPI.get(r.dv).v)}"></i>${esc(v)}`:esc(v)}</span></td>`).join('')}</tr>`).join(''):`<tr><td class="tempty" colspan="${T.heads.length||1}">${q?'Keine Treffer.':'Noch nichts vorhanden.'}</td></tr>`;
+  $('#ptb').innerHTML=rows.length?rows.map(r=>`<tr ${r.fa?`data-fa="${r.fa}"`:r.c?`data-cab="${r.c.id}"`:r.dv?`data-dv="${r.dv}"${r.port?` data-port="${r.port}"`:''}`:''}${r.c||r.dv||r.fa?' tabindex="0"':''}${r.cls?` class="${r.cls}"`:''}>${r.cells.map((v,i)=>`<td data-l="${T.heads[i]}" class="${cab&&i===0?'lb':num.includes(i)?'n':i===T.link||nw.includes(i)?'nw':''}"><span>${i===T.link?`<i class="dot" style="--c:${cab?ccolor(r.c,AN.get(r.c.id)):(v==='kein Link'||v==='passiv'?'#8a8f96':SP[Object.keys(SP).find(k=>SP[k].n===v)]?.c||'#8a8f96')}"></i>`:''}${tmode==='netze'&&i===5&&v!=='ok'?`<span class="wtag">${esc(v)}</span>`:tmode==='netze'&&i===3&&r.dv&&IPI.get(r.dv)&&IPI.get(r.dv).v?`<i class="dot" style="--c:${vcol(IPI.get(r.dv).v)}"></i>${esc(v)}`:esc(v)}</span></td>`).join('')}</tr>`).join(''):`<tr><td class="tempty" colspan="${T.heads.length||1}">${q?'Keine Treffer.':'Noch nichts vorhanden.'}</td></tr>`;
 }
 function renderNetze(){
   const box=$('#tcustom'),fid=document.activeElement&&box.contains(document.activeElement)?document.activeElement.id:null;
@@ -2072,8 +2152,150 @@ $('#tcustom').addEventListener('click',e=>{const b=e.target.closest('[data-vact]
 function exportTab(){const T0=tableData(tmode),T=T0.csv?{heads:T0.csv.heads,rows:T0.csv.rows.map(c=>({cells:c}))}:T0;if(!T.rows.length){toast('Die Liste ist leer');return}const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return /[";\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const text='﻿'+[T.heads,...T.rows.map(r=>r.cells)].map(r=>r.map(q).join(';')).join('\r\n');if(DL)save(slug()+'-'+tmode+'.csv',text);else copyText(text,TTL[tmode])}
 const openRow=tr=>{setMode('plan');if(tr.dataset.dv&&tr.dataset.port){select({kind:'port',dev:tr.dataset.dv,port:tr.dataset.port});centerOn(dev(tr.dataset.dv))}else if(tr.dataset.dv){select({kind:'dev',id:tr.dataset.dv});centerOn(dev(tr.dataset.dv))}else{select({kind:'cable',id:tr.dataset.cab});centerCable(tr.dataset.cab)}};
-$('#ptb').addEventListener('click',e=>{const tr=e.target.closest('tr[data-cab],tr[data-dv]');tr&&openRow(tr)});
-$('#ptb').addEventListener('keydown',e=>{const tr=e.target.closest('tr[data-cab],tr[data-dv]');if(tr&&e.key==='Enter')openRow(tr)});
+function centerBox(x,y,w,h){const r=stage.getBoundingClientRect();view.z=clamp(Math.min(r.width*.8/Math.max(w,1),r.height*.8/Math.max(h,1),1),.15,1);view.x=r.width/2-(x+w/2)*view.z;view.y=r.height/2-(y+h/2)*view.z;applyView()}
+function faFocus(F){if(!F)return;if(F.kind==='dev'){const d=dev(F.id);if(d)centerOn(d)}else if(F.kind==='cable'){const rt=(RTC||routes()).get(F.id);if(rt){const p=rt.at(.5);centerBox(p.x-200,p.y-150,400,300)}}
+  else if(F.kind==='rack'){const r=rackOf(F.id);if(r){const G=rgeom(r);centerBox(r.x,r.y,G.W,G.H)}}else if(F.kind==='room'){const m=roomOf(F.id);if(m)centerBox(m.x,m.y,m.w,m.h)}}
+const faRow=tr=>{const [k,id]=tr.dataset.fa.split(/:(.*)/);setMode('plan');faStart(k,id);faFocus(FA.on)};
+$('#ptb').addEventListener('click',e=>{const f=e.target.closest('tr[data-fa]');if(f)return faRow(f);const tr=e.target.closest('tr[data-cab],tr[data-dv]');tr&&openRow(tr)});
+$('#ptb').addEventListener('keydown',e=>{if(e.key!=='Enter')return;const f=e.target.closest('tr[data-fa]');if(f)return faRow(f);const tr=e.target.closest('tr[data-cab],tr[data-dv]');if(tr)openRow(tr)});
+
+/* ================= Geräte importieren: CSV (z. B. aus Excel) oder Nmap-XML ================= */
+const IMPCOL={name:['name','hostname','gerät','geraet','gerätename','device','computername','computer','dns','dns-name','host'],ip:['ip','ip-adresse','ipadresse','ip address','ip-address','ipv4','ipv4-adresse','adresse'],
+  mac:['mac','mac-adresse','macadresse','mac address','mac-address','physische adresse'],typ:['typ','art','type','kategorie','gerätetyp','geraetetyp','device type'],
+  user:['benutzer','user','raum / benutzer','raum','person','mitarbeiter','owner','zuständig'],model:['modell','model','hersteller','vendor','produkt','gerätemodell'],
+  sn:['seriennummer','serial','sn','s/n','serial number','seriennr','seriennr.'],inv:['inventarnummer','inventar','inventory','asset','asset tag','inv','inventar-nr','inventar-nr.','inventarnr'],
+  location:['standort','location','ort','gebäude'],notes:['notizen','bemerkung','bemerkungen','notes','kommentar','beschreibung'],fwv:['firmware','version','firmware-version'],
+  wty:['garantie','garantie bis','warranty','wartung','wartung bis','garantieende'],year:['kaufjahr','baujahr','jahr','year','anschaffung']};
+const normH=t=>norm(t).replace(/[_\s]+/g,' ').trim();
+function impKind(t){t=normH(t);if(!t)return null;const has=(...w)=>w.some(x=>t.includes(x));
+  if(has('firewall')||t==='fw')return ['fw'];if(has('switch'))return ['switch'];if(has('router'))return ['net','router'];if(has('gateway'))return ['net','gateway'];if(has('modem','ont'))return ['net','modem'];
+  if(has('server','hypervisor','esx'))return ['server'];if(has('access point','accesspoint','wlan','wifi')||t==='ap')return ['ap'];if(has('usv','ups'))return ['ups'];
+  if(has('drucker','printer','mfp','multifunktion'))return ['host','printer'];if(has('notebook','laptop'))return ['host','laptop'];if(has('telefon','phone','voip'))return ['host','phone'];
+  if(has('kamera','camera','cam'))return ['host','camera'];if(has('nas','storage'))return ['host','nas'];if(has('display','tv','monitor','bildschirm'))return ['host','tv'];if(has('iot','sensor'))return ['host','iot'];
+  if(has('pc','desktop','computer','client','workstation','rechner','arbeitsplatz'))return ['host','pc'];return ['host','other']}
+const macNorm=t=>{const h=String(t||'').toLowerCase().replace(/[^0-9a-f]/g,'');return h.length===12?h.match(/../g).join(':'):''};
+function impDate(t){t=String(t||'').trim();let m=/^(\d{4})-(\d{2})-(\d{2})/.exec(t);if(m)return m[0];m=/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/.exec(t);if(m){const y=m[3].length===2?'20'+m[3]:m[3];return `${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`}return ''}
+function parseCSV(t){t=t.replace(/^\uFEFF/,'');const first=t.split(/\r?\n/).find(l=>l.trim())||'',cnt=c=>first.split(c).length-1,sep=[';','\t',','].sort((a,b)=>cnt(b)-cnt(a))[0];
+  const rows=[];let row=[],cell='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
+    if(q){if(ch==='"'){if(t[i+1]==='"'){cell+='"';i++}else q=false}else cell+=ch;continue}
+    if(ch==='"'&&cell==='')q=true;else if(ch===sep){row.push(cell);cell=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;row.push(cell);cell='';if(row.some(x=>x.trim()))rows.push(row);row=[]}else cell+=ch}
+  row.push(cell);if(row.some(x=>x.trim()))rows.push(row);return rows}
+function impRowsCSV(t){const rows=parseCSV(t);if(!rows.length)return {list:[],err:'Keine Zeilen gefunden.'};
+  const H=rows[0].map(normH),map={};H.forEach((h,i)=>{for(const [k,al] of Object.entries(IMPCOL))if(map[k]==null&&al.includes(h))map[k]=i});
+  let body=rows.slice(1);
+  if(!Object.keys(map).length){// keine Kopfzeile: Spalten am Inhalt erkennen
+    body=rows;const n=Math.max(...rows.map(r=>r.length));for(let i=0;i<n;i++){const v=rows.map(r=>(r[i]||'').trim()).filter(Boolean);if(!v.length)continue;
+      if(map.ip==null&&v.every(x=>ip2n(x)!=null))map.ip=i;else if(map.mac==null&&v.every(x=>macNorm(x)))map.mac=i;else if(map.name==null)map.name=i}
+    if(map.ip==null&&map.mac==null)return {list:[],err:'Keine passenden Spalten gefunden. Erwartet wird eine Kopfzeile mit z. B. Name; IP; MAC; Typ; Benutzer.'}}
+  if(map.name==null&&map.ip==null&&map.mac==null)return {list:[],err:'Keine passenden Spalten gefunden. Erwartet wird eine Kopfzeile mit z. B. Name; IP; MAC; Typ; Benutzer.'};
+  const g=(r,k)=>map[k]!=null?String(r[map[k]]||'').trim():'';
+  return {list:body.slice(0,2000).map(r=>({name:g(r,'name'),ip:g(r,'ip'),mac:macNorm(g(r,'mac')),typ:g(r,'typ'),user:g(r,'user'),model:g(r,'model'),sn:g(r,'sn'),inv:g(r,'inv'),location:g(r,'location'),notes:g(r,'notes'),fwv:g(r,'fwv'),wty:impDate(g(r,'wty')),year:(/\b(19|20)\d{2}\b/.exec(g(r,'year'))||[''])[0]})).filter(x=>x.name||x.ip||x.mac),cols:Object.keys(map)}}
+function impRowsXML(t){let X;try{X=new DOMParser().parseFromString(t,'application/xml')}catch(_){return {list:[],err:'XML nicht lesbar.'}}
+  if(X.querySelector('parsererror'))return {list:[],err:'XML nicht lesbar.'};const hosts=[...X.getElementsByTagName('host')];if(!hosts.length)return {list:[],err:'Keine Hosts in der Nmap-Datei gefunden.'};
+  const list=[];for(const h of hosts.slice(0,2000)){const st=h.getElementsByTagName('status')[0];if(st&&st.getAttribute('state')!=='up')continue;let ip='',mac='',ven='';
+    for(const a of h.getElementsByTagName('address')){const ty=a.getAttribute('addrtype');if(ty==='ipv4')ip=a.getAttribute('addr')||'';else if(ty==='mac'){mac=macNorm(a.getAttribute('addr'));ven=a.getAttribute('vendor')||''}}
+    const hn=h.getElementsByTagName('hostname')[0],nm=hn?(hn.getAttribute('name')||''):'';const os=h.getElementsByTagName('osmatch')[0];
+    list.push({name:nm,ip,mac,typ:'',user:'',model:ven,sn:'',inv:'',location:'',notes:os?'Nmap: '+(os.getAttribute('name')||''):'',fwv:'',wty:'',year:''})}
+  return {list,cols:['name','ip','mac','model']}}
+function impParse(t){t=String(t||'');return /^\s*(<\?xml|<!DOCTYPE nmaprun|<nmaprun)/i.test(t)?impRowsXML(t):impRowsCSV(t)}
+function impMatch(x){const m=x.mac&&state.devices.find(d=>macNorm(d.mac)===x.mac);if(m)return m;return x.ip&&ip2n(x.ip)!=null?state.devices.find(d=>d.ip===x.ip):null}
+function impPreview(){const t=$('#m-imt').value,box=$('#m-imprev'),go=$('#m-impgo');if(!t.trim()){box.innerHTML='';go.disabled=true;return}
+  const R=impParse(t);IMP.r=R;if(!R.list.length){box.innerHTML=`<p class="err">${esc(R.err||'Nichts zum Importieren gefunden.')}</p>`;go.disabled=true;return}
+  const upd=R.list.filter(impMatch).length,nw=R.list.length-upd,K={name:'Name',ip:'IP',mac:'MAC',typ:'Typ',user:'Benutzer',model:'Modell',sn:'Seriennummer',inv:'Inventarnummer',location:'Standort',notes:'Notizen',fwv:'Firmware',wty:'Garantie',year:'Kaufjahr'};
+  const cols=Object.keys(K).filter(k=>R.list.some(x=>x[k]));
+  box.innerHTML=`<p class="note"><b>${pl(nw,'neues Gerät','neue Geräte')}</b>${upd?`<br><span>${pl(upd,'vorhandenes Gerät wird','vorhandene Geräte werden')} ergänzt (gleiche MAC oder IP)</span>`:''}<br><span>Erkannt: ${cols.map(k=>K[k]).join(', ')}</span></p><div class="impt"><table><thead><tr><th></th>${cols.map(k=>`<th>${K[k]}</th>`).join('')}</tr></thead><tbody>${R.list.slice(0,12).map(x=>`<tr><td>${impMatch(x)?'<span class="wtag ok">ergänzt</span>':'<span class="wtag">neu</span>'}</td>${cols.map(k=>`<td>${esc(x[k])}</td>`).join('')}</tr>`).join('')}${R.list.length>12?`<tr><td colspan="${cols.length+1}" class="none">… und ${R.list.length-12} weitere</td></tr>`:''}</tbody></table></div>`;
+  go.disabled=false;go.textContent=W('Importieren')+' ('+R.list.length+')'}
+const IMP={r:null};
+function impApply(){const R=IMP.r;if(!R||!R.list.length)return;ck();let nNew=0,nUpd=0;const B=contentBox(false),x0=B?B.x1:40;let y=B?B.y2+160:40,x=x0,rowH=0;const maxW=B?Math.max(1600,B.x2-B.x1):1600;
+  const cut=(v,k)=>String(v||'').slice(0,F[k]?F[k].max||200:200);
+  for(const r of R.list){const ex=impMatch(r);
+    if(ex){for(const k of ['ip','mac','user','model','sn','inv','location','fwv','wty'])if(r[k]&&!ex[k])ex[k]=k==='wty'?r[k]:cut(r[k],k);if(r.year&&!ex.year)ex.year=+r.year;if(r.notes&&!String(ex.notes||'').includes(r.notes))ex.notes=cut([ex.notes,r.notes].filter(Boolean).join(' · '),'notes');nUpd++;continue}
+    const [kind,sub]=impKind(r.typ)||['host','other'],o={name:cut(r.name||(r.model?r.model+' ':'')+(r.ip||r.mac)||W(KIND[kind].n),'name'),ip:cut(r.ip,'ip'),mac:r.mac,user:cut(r.user,'user'),model:cut(r.model,'model'),sn:cut(r.sn,'sn'),inv:cut(r.inv,'inv'),location:cut(r.location,'location'),notes:cut(r.notes,'notes'),fwv:cut(r.fwv,'fwv'),wty:r.wty,year:r.year?+r.year:''};
+    if(sub)o.sub=sub;if(KIND[kind].rack)o.size='frei';const d=mkDev(kind,o),L=lay(d);
+    if(x>x0&&x+L.W>x0+maxW){x=x0;y+=rowH+60;rowH=0}d.x=sn(x);d.y=sn(y);x+=L.W+40;rowH=Math.max(rowH,L.H);state.devices.push(d);nNew++}
+  closeModal();touched();renderAll();if(nNew)fit();toast([nNew?pl(nNew,'Gerät importiert','Geräte importiert'):'',nUpd?pl(nUpd,'Gerät ergänzt','Geräte ergänzt'):''].filter(Boolean).join(' · ')||'Nichts geändert')}
+function openDevImport(){IMP.r=null;
+  modal(`<div class="mbox wide" role="dialog" aria-modal="true" aria-labelledby="m-t"><div class="mh"><h2 id="m-t">Geräte importieren</h2>${closeBtn}</div>
+  <p>CSV aus Excel oder einer Inventarliste mit Kopfzeile, z. B. <code>Name;IP;MAC;Typ;Benutzer;Modell;Seriennummer;Inventarnummer</code> – oder die XML-Ausgabe eines Netzwerkscans mit Nmap (<code>nmap -sn 192.168.1.0/24 -oX scan.xml</code>). Geräte mit gleicher MAC- oder IP-Adresse werden nur ergänzt, nicht doppelt angelegt.</p>
+  <div class="row"><label class="btn" for="m-imf">Datei wählen …</label><input type="file" id="m-imf" accept=".csv,.txt,.xml,text/csv,text/xml,application/xml" hidden></div>
+  <textarea id="m-imt" rows="6" placeholder="… oder hier einfügen" aria-label="CSV oder Nmap-XML" spellcheck="false"></textarea>
+  <div id="m-imprev"></div>
+  <div class="mf"><button type="button" class="btn" data-close>Abbrechen</button><button type="button" class="btn pri" id="m-impgo" disabled>Importieren</button></div></div>`);
+  $('#m-imt').addEventListener('input',()=>{clearTimeout(IMP.t);IMP.t=setTimeout(impPreview,200)});
+  $('#m-imf').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;if(f.size>5e6){toast('Datei ist zu groß (höchstens 5 MB)');return}let t=await f.text();
+    if(/\uFFFD/.test(t.slice(0,2000))){try{t=new TextDecoder('windows-1252').decode(await f.arrayBuffer())}catch(_){}}$('#m-imt').value=t;impPreview()});
+  $('#m-impgo').addEventListener('click',impApply)}
+
+/* ================= Ausfallanalyse =================
+   Was passiert, wenn ein Gerät, ein Kabel, ein Schrank oder ein Raum ausfällt?
+   Bezugspunkt ist der Übergang nach außen (Firewall, Router, Gateway, Modem); gibt es keinen,
+   der Switch mit den meisten Verbindungen. Redundante Wege zählen – Spanning Tree schaltet sie im Fehlerfall frei. */
+const FA={on:null,open:false};
+const isGw=d=>!!d&&(d.kind==='fw'||d.kind==='net'&&['router','gateway','modem'].includes(d.sub));
+function faGraph(){const adj=new Map(),add=(a,b,ch)=>{let l=adj.get(a);if(!l)adj.set(a,l=[]);l.push([b,ch])};
+  for(const ch of CH){if(!ch.A||!ch.B||ch.nl)continue;const a=ch.A.d,b=ch.B.d;if(a===b)continue;const da=dev(a),db=dev(b);if(!da||!db)continue;
+    if(pconf(da,ch.A.p).off||pconf(db,ch.B.p).off)continue;add(a,b,ch);add(b,a,ch)}
+  return adj}
+function faAnchors(adj){const gw=state.devices.filter(d=>isGw(d)&&adj.has(d.id));if(gw.length)return {list:gw,gw:true};
+  const sw=state.devices.filter(d=>d.kind==='switch'&&adj.has(d.id)).sort((a,b)=>adj.get(b.id).length-adj.get(a.id).length);return {list:sw.slice(0,1),gw:false}}
+function faPower(failed){const down=new Set(failed);let more=true;
+  while(more){more=false;for(const d of state.devices){if(down.has(d.id))continue;const f=feedsOf(d);if(f.length&&f.every(id=>down.has(id))){down.add(d.id);more=true}}}
+  return down}
+function faReach(adj,anc,down,cut){const seen=new Set(),q=[];for(const a of anc)if(!down.has(a.id)){seen.add(a.id);q.push(a.id)}
+  while(q.length){const x=q.pop();for(const [y,ch] of adj.get(x)||[]){if(seen.has(y)||down.has(y)||cut&&cut.has(ch))continue;seen.add(y);q.push(y)}}
+  return seen}
+/* Geräte, die bei einem Ausfall ausfallen bzw. die Verbindung verlieren */
+function faRun(kind,id,G){G=G||faBase();const {adj,anc,R0}=G;let failed=[],cut=null,label='',what='';
+  if(kind==='dev'){const d=dev(id);if(!d)return null;failed=[id];label=d.name;what=KIND[d.kind].n}
+  else if(kind==='cable'){const c=state.cables.find(x=>x.id===id);if(!c)return null;const i=AN.get(id),ch=i&&i.ch;cut=new Set(ch?[ch]:[]);label=ch&&ch.A&&ch.B?faChName(ch):(c.label||pfull(c.a)+' ↔ '+pfull(c.b));what=ch&&ch.steps.length>1?'Strecke':'Kabel'}
+  else if(kind==='rack'){const r=rackOf(id);if(!r)return null;failed=state.devices.filter(d=>d.rack===id).map(d=>d.id);label=r.name;what='Schrank'}
+  else if(kind==='room'){const rm=roomOf(id);if(!rm)return null;failed=roomContents(rm).devs.map(d=>d.id);label=rm.name;what='Raum'}
+  const down=faPower(failed),pow=[...down].filter(x=>!failed.includes(x)),R1=faReach(adj,anc.list,down,cut);
+  const lost=[...R0].filter(x=>!R1.has(x)&&!down.has(x));
+  const cutCh=new Set(cut||[]);for(const ch of CH)if(ch.A&&ch.B&&(down.has(ch.A.d)||down.has(ch.B.d)))cutCh.add(ch);
+  return {kind,id,label,what,failed:new Set(failed),pow,lost,down,cut:cutCh,anc:anc.list,gw:anc.gw,ancDown:anc.list.length>0&&anc.list.every(a=>down.has(a.id))}}
+function faBase(){const adj=faGraph(),anc=faAnchors(adj);return {adj,anc,R0:faReach(adj,anc.list,new Set(),null)}}
+function faChName(ch){const a=dev(ch.A.d),b=dev(ch.B.d),labs=ch.steps.map(s=>s.c.label).filter(Boolean);return `${a?a.name:'?'} ↔ ${b?b.name:'?'}${labs.length?' ('+labs.join(', ')+')':''}`}
+function faStart(kind,id){if(typeof simClear==='function'&&SIM.res)simClear();FA.on=faRun(kind,id);FA.open=false;renderFail();if(mode==='topo')renderTopo()}
+function faStop(){FA.on=null;FA.open=false;renderFail();if(mode==='topo')renderTopo();if(sel)renderInsp()}
+$('#failbar').addEventListener('click',e=>{const b=e.target.closest('[data-fa],[data-fadev]');if(!b)return;
+  if(b.dataset.fa==='x')faStop();else if(b.dataset.fa==='list'){FA.open=!FA.open;renderFail()}
+  else if(b.dataset.fadev){const d=dev(b.dataset.fadev);if(d){select({kind:'dev',id:d.id});centerOn(d)}}});
+const faNames=ids=>ids.map(id=>dev(id)).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name,'de',{numeric:true}));
+function faAncTxt(F){return F.ancDown||!F.anc.length?'':F.anc.length===1?`„${F.anc[0].name}“`:F.anc.slice(0,2).map(a=>`„${a.name}“`).join(' / ')+(F.anc.length>2?' …':'')}
+function faSummary(F){const n=F.lost.length,p=F.pow.length,bits=[];
+  if(p)bits.push(`${pl(p,'Gerät','Geräte')} ohne Strom`);
+  if(n)bits.push(F.ancDown?`${pl(n,'Gerät','Geräte')} ohne Verbindung nach außen`:F.gw?`${pl(n,'Gerät','Geräte')} ohne Verbindung zu ${faAncTxt(F)}`:`${pl(n,'Gerät','Geräte')} ohne Verbindung zum Kern ${faAncTxt(F)}`);
+  return bits.length?bits.join(' · '):'Kein weiteres Gerät betroffen – redundant angebunden'}
+function faTopo(id,x,y,w,h){const F=FA.on;if(!F)return '';
+  if(F.failed.has(id)||F.pow.includes(id)){const c=F.pow.includes(id)?'#f97316':'#dc2626';return `<rect x="${x-3}" y="${y-3}" width="${w+6}" height="${h+6}" rx="12" fill="#450a0a" fill-opacity=".55" stroke="${c}" stroke-width="3"/><path d="M${x+w/2-14} ${y+h/2-14}l28 28m0-28l-28 28" stroke="#fff" stroke-width="4" stroke-linecap="round"/>`}
+  if(F.lost.includes(id))return `<rect x="${x-5}" y="${y-5}" width="${w+10}" height="${h+10}" rx="13" fill="#ef4444" fill-opacity=".14" stroke="#dc2626" stroke-width="2.6" stroke-dasharray="7 5"/>`;
+  return ''}
+function renderFail(){const bar=$('#failbar'),L=$('#l-fail');if(!bar||!L)return;const F=FA.on;
+  if(!F||(!(F.kind==='dev'?dev(F.id):F.kind==='cable'?state.cables.find(c=>c.id===F.id):F.kind==='rack'?rackOf(F.id):roomOf(F.id)))){FA.on=null;bar.hidden=true;L.innerHTML='';cv.classList.remove('failing');return}
+  const bad=F.lost.length+F.pow.length>0;cv.classList.add('failing');
+  bar.hidden=false;bar.className='simbar failbar '+(bad?'bad':'ok');
+  const list=FA.open?`<div class="fapop" role="list">${[['Ausgefallen',faNames([...F.failed])],['Ohne Strom',faNames(F.pow)],['Ohne Verbindung',faNames(F.lost)]].filter(x=>x[1].length).map(([h,l])=>`<h4>${h} <span>${l.length}</span></h4>${l.slice(0,80).map(d=>`<button type="button" role="listitem" data-fadev="${d.id}">${chip(d)}<span>${esc(d.name)}</span></button>`).join('')}${l.length>80?`<p class="none">… und ${l.length-80} weitere</p>`:''}`).join('')}</div>`:'';
+  bar.innerHTML=`<span class="st" aria-hidden="true">${bad?'!':'✓'}</span><div class="tx"><span class="ln"><b>Ausfall: ${esc(F.label)}</b> <span class="m">${esc(F.what)}</span></span><small>${esc(faSummary(F))}</small></div>${bad||F.failed.size>1?`<button type="button" class="btn sm" data-fa="list" aria-expanded="${FA.open}">Liste</button>`:''}<button type="button" class="ib sm" data-fa="x" aria-label="Simulation beenden" title="Simulation beenden"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>${list}`;
+  // Plan: ausgefallene Geräte durchgestrichen, betroffene rot umrandet, getrennte Kabel rot gestrichelt
+  const box=d=>{const Lx=lay(d);return {x:d.x,y:d.y,w:Lx.W,h:Lx.H}};let o='';
+  const RT=RTC||routes();for(const ch of F.cut)for(const st of ch.steps){const rt=RT.get(st.c.id);if(rt&&!HID.has(st.c.a.d)&&!HID.has(st.c.b.d))o+=`<path d="${rt.d}" fill="none" stroke="#dc2626" stroke-width="7" stroke-dasharray="12 9" stroke-linecap="round" opacity=".9"/>`}
+  if(F.kind==='rack'){const r=rackOf(F.id),G=rgeom(r);o+=`<rect x="${r.x-10}" y="${r.y-10}" width="${G.W+20}" height="${G.H+20}" rx="12" fill="none" stroke="#dc2626" stroke-width="5" stroke-dasharray="14 8"/>`}
+  if(F.kind==='room'){const rm=roomOf(F.id);o+=`<rect x="${rm.x}" y="${rm.y}" width="${rm.w}" height="${rm.h}" rx="14" fill="#dc2626" fill-opacity=".06" stroke="#dc2626" stroke-width="6" stroke-dasharray="16 10"/>`}
+  for(const id of F.lost){const d=dev(id);if(!d||HID.has(id))continue;const b=box(d);o+=`<rect x="${b.x-6}" y="${b.y-6}" width="${b.w+12}" height="${b.h+12}" rx="9" fill="#ef4444" fill-opacity=".16" stroke="#dc2626" stroke-width="3.5" stroke-dasharray="9 6"/>`}
+  for(const id of [...F.failed,...F.pow]){const d=dev(id);if(!d||HID.has(id))continue;const b=box(d),pw=F.pow.includes(id),m=Math.min(b.w,b.h)*.18;
+    o+=`<g><rect x="${b.x-4}" y="${b.y-4}" width="${b.w+8}" height="${b.h+8}" rx="8" fill="${pw?'#7c2d12':'#450a0a'}" fill-opacity=".62" stroke="${pw?'#f97316':'#dc2626'}" stroke-width="4"/><path d="M${b.x+m} ${b.y+m}L${b.x+b.w-m} ${b.y+b.h-m}M${b.x+b.w-m} ${b.y+m}L${b.x+m} ${b.y+b.h-m}" stroke="${pw?'#fdba74':'#fca5a5'}" stroke-width="${Math.max(3,Math.min(8,b.h*.08))}" stroke-linecap="round"/></g>`}
+  L.innerHTML=o}
+/* Übersicht: welche Komponenten trennen andere vom Netz (Single Points of Failure) */
+function faRows(){const G=faBase(),rows=[];if(!G.anc.list.length)return {heads:['Komponente','Art','Betroffen','davon ohne Strom','Beispiele'],rows:[],sub:'Keine Verbindungen im Plan'};
+  const push=(F,fa,dv,c)=>{if(!F)return;const n=F.lost.length+F.pow.length;if(!n)return;const ex=faNames([...F.pow,...F.lost]);rows.push({fa,dv,n,cells:[F.label,F.what,String(n),F.pow.length?String(F.pow.length):'',ex.slice(0,4).map(d=>d.name).join(', ')+(ex.length>4?' …':'')],cls:n>=10?'over':n>=3?'high':''})};
+  for(const d of state.devices){if(['host','ap','patch','fiber'].includes(d.kind))continue;if(!G.adj.has(d.id)&&!isSrc(d))continue;push(faRun('dev',d.id,G),'dev:'+d.id)}
+  for(const ch of CH){if(!ch.A||!ch.B||ch.nl)continue;const a=dev(ch.A.d),b=dev(ch.B.d);if(!a||!b||a.id===b.id)continue;const leaf=x=>x.kind==='host'||x.kind==='ap';if(leaf(a)||leaf(b))continue;const cid=ch.steps[0].c.id;push(faRun('cable',cid,G),'cable:'+cid)}
+  for(const r of state.racks)push(faRun('rack',r.id,G),'rack:'+r.id);
+  for(const rm of state.rooms)push(faRun('room',rm.id,G),'room:'+rm.id);
+  rows.sort((a,b)=>b.n-a.n||a.cells[0].localeCompare(b.cells[0],'de',{numeric:true}));
+  const ref=G.anc.gw?'Bezugspunkt: '+G.anc.list.map(a=>a.name).join(', '):'Bezugspunkt (Kern): '+G.anc.list[0].name;
+  return {heads:['Komponente','Art','Betroffen','davon ohne Strom','Beispiele'],rows,num:[2,3],sub:`${ref} · ${rows.length?pl(rows.length,'kritische Komponente','kritische Komponenten'):'keine kritischen Komponenten'}`}}
 
 /* ================= PDF-Dokumentation & Etiketten ================= */
 const VEND={};
@@ -2132,6 +2354,8 @@ async function makeDoc(){
   if(PW.size)tbl('Stromversorgung',powerRows());
   {const srv=state.devices.filter(d=>d.kind==='server'&&d.bays);if(srv.length){page('Laufwerke & RAID',pl(srv.length,'Server','Server'));const body=[];for(const d of srv){const DI=diskInfo(d);for(const x of DI.list){const r=raidOf(d,x.i);body.push([d.name,'Slot '+(x.i+1),d.bayForm.replace('.',',')+'″',x.t,x.o.c?fmtCap(x.o):'',r?r.name+' ('+RAIDL[r.lvl].n+')':'',x.out&&!x.ok?'prüfen':''])}}AT({startY:24,head:[['Server','Slot','Form','Typ','Größe','RAID','Hinweis']],body})}}
   tbl('Materialliste',matRows());
+  {const T=invRows();if(T.rows.some(r=>r.cells[3]||r.cells[4]||r.cells[7]))tbl('Inventar',T)}
+  {const T=faRows();if(T.rows.length)tbl('Ausfallanalyse',T)}
   if(ISS.length){page('Hinweise',`${ISS.length} Einträge`);AT({startY:24,head:[['Art','Hinweis']],body:ISS.map(i=>[i.s==='err'?'Fehler':i.s==='warn'?'Warnung':'Info',(i.c?(state.cables.find(c=>c.id===i.c)||{}).label+': ':'')+i.m]),columnStyles:{0:{cellWidth:22}}})}
   // Inhaltsverzeichnis: eine eigene Seite, bei vielen Einträgen weitere direkt dahinter
   {const per=24,need=Math.max(1,Math.ceil(toc.length/per));for(let k=1;k<need;k++)doc.insertPage(tocAt+1);if(need>1)for(const e of toc)e[1]+=need-1;
@@ -2225,10 +2449,22 @@ const VER={
   get:async id=>{if(store.kind==='server'){const r=await fetch(vUrl(id),{cache:'no-store'});if(!r.ok)throw new Error();return r.json()}const v=lvRead().find(x=>x.id===id);if(!v)throw new Error();return v},
   add:async name=>{if(store.kind==='server'){if(store.dirty)await saveCloud();const r=await fetch(vUrl(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});return r.ok}return lvAdd(name||'Gespeicherter Stand')},
   del:async id=>{if(store.kind==='server')return (await fetch(vUrl(id),{method:'DELETE'})).ok;const a=lvRead().filter(v=>v.id!==id);return lvWrite(a)}};
+/* welche Felder sich an einem Gerät, Kabel, Schrank oder Raum geändert haben – lesbar formuliert */
+function diffFields(o,n,t){const CL={label:'Beschriftung',len:'Länge',med:'Medium',cat:'Kategorie',color:'Farbe',notes:'Notizen',fg:'Fasertyp',ta:'Transceiver A',tb:'Transceiver B',ca:'Stecker A',cb:'Stecker B',shield:'Schirmung'};
+  const fmt=v=>v===true?'an':v===false?'aus':v===''||v==null?'–':typeof v==='object'?'…':`„${String(v).slice(0,28)}“`,out=[];
+  if(t==='cab'){const ep=e=>{try{return e&&dev(e.d)?pfull(e):'?'}catch(_){return '?'}};if(JSON.stringify(o.a)!==JSON.stringify(n.a)||JSON.stringify(o.b)!==JSON.stringify(n.b))out.push(`umgesteckt: ${ep(o.a)} ↔ ${ep(o.b)} → ${ep(n.a)} ↔ ${ep(n.b)}`)}
+  const skip=new Set(['x','y','_cr','_ed','id','a','b','disks','raids','ports','pc']);
+  for(const k of new Set([...Object.keys(o),...Object.keys(n)])){if(skip.has(k))continue;const a=o[k],b=n[k];if(JSON.stringify(a)===JSON.stringify(b))continue;
+    if(k==='rack'||k==='u'){if(!out.some(x=>x.startsWith('Einbauort')))out.push('Einbauort geändert');continue}
+    const l=t==='cab'?CL[k]:(F[k]&&F[k].l);if(!l)continue;out.push(`${l} ${fmt(a)} → ${fmt(b)}`)}
+  if(t==='dev'){if(JSON.stringify(o.pc)!==JSON.stringify(n.pc))out.push('Portanzahl geändert');if(JSON.stringify(o.ports)!==JSON.stringify(n.ports))out.push('Port-Einstellungen geändert');if(JSON.stringify(o.disks)!==JSON.stringify(n.disks)||JSON.stringify(o.raids)!==JSON.stringify(n.raids))out.push('Laufwerke / RAID geändert')}
+  return out}
 function diffPlans(A,B){const out=[],m=(a,b,key,name,lbl)=>{const am=new Map(a.map(x=>[x[key],x])),bm=new Map(b.map(x=>[x[key],x]));const add=b.filter(x=>!am.has(x[key])),del=a.filter(x=>!bm.has(x[key]));let ch=[],mv=0;
     for(const x of b){const o=am.get(x[key]);if(!o)continue;const s1=JSON.stringify({...o,x:0,y:0,_cr:0,_ed:0}),s2=JSON.stringify({...x,x:0,y:0,_cr:0,_ed:0});if(s1!==s2)ch.push(x);else if(o.x!==x.x||o.y!==x.y)mv++}
     const nm=l=>l.slice(0,6).map(x=>name(x)).join(', ')+(l.length>6?' …':'');
-    const P=n=>n+' '+(n===1?lbl[0]:lbl[1]);if(add.length)out.push(`<li class="da">+ ${P(add.length)} neu: ${esc(nm(add))}</li>`);if(del.length)out.push(`<li class="dd">− ${P(del.length)} entfernt: ${esc(nm(del))}</li>`);if(ch.length)out.push(`<li>~ ${P(ch.length)} geändert: ${esc(nm(ch))}</li>`);if(mv)out.push(`<li>${P(mv)} verschoben</li>`)};
+    const P=n=>n+' '+(n===1?lbl[0]:lbl[1]);if(add.length)out.push(`<li class="da">+ ${P(add.length)} neu: ${esc(nm(add))}</li>`);if(del.length)out.push(`<li class="dd">− ${P(del.length)} entfernt: ${esc(nm(del))}</li>`);
+    if(ch.length){const det=ch.slice(0,10).map(x=>{const f=diffFields(am.get(x[key]),x,key==='id'&&'kind' in x?'dev':'a' in x?'cab':'obj');return f.length?`<li><b>${esc(name(x))}</b>: <span>${f.slice(0,5).map(esc).join(' · ')}${f.length>5?' …':''}</span></li>`:''}).join('');out.push(`<li>~ ${P(ch.length)} geändert: ${esc(nm(ch))}${det?`<ul class="dfl">${det}</ul>`:''}</li>`)}
+    if(mv)out.push(`<li>${P(mv)} verschoben</li>`)};
   m(A.devices,B.devices,'id',x=>x.name,['Gerät','Geräte']);m(A.cables,B.cables,'id',x=>x.label||'Kabel',['Kabel','Kabel']);m(A.racks,B.racks,'id',x=>x.name,['Schrank','Schränke']);m(A.rooms,B.rooms,'id',x=>x.name,['Raum','Räume']);m(A.vlans||[],B.vlans||[],'id',x=>'VLAN '+x.id,['VLAN','VLANs']);
   if(A.name!==B.name)out.push(`<li>Projektname: „${esc(A.name)}“ → „${esc(B.name)}“</li>`);
   return out.length?`<ul class="diff">${out.join('')}</ul>`:'<p class="note">Keine Unterschiede zum aktuellen Stand.</p>'}
@@ -2930,7 +3166,7 @@ function pingHTML(d){if(!canPing(d))return '';
   h+=`<div class="row"><button type="button" class="btn" data-act="ping">${R.trace?'Erneut verfolgen':'Erneut senden'}</button><button type="button" class="btn" data-act="pingx">Pfad ausblenden</button></div><p class="note">Simuliert anhand der Doku: Kabel, Link, Port-Status, Spanning Tree, VLANs und Gateways. Firewall-Regeln und Routing-Tabellen werden nicht geprüft.</p>`;
   return h}
 /* ---------- Anzeige im Plan ---------- */
-function simStart(src,dst){const S=dev(src),D=dev(dst);if(!S||!D)return;SIM.src=src;SIM.dst=dst;SIM.pick[src]=dst;SIM.res=runPing(S,D);
+function simStart(src,dst){if(FA.on)faStop();const S=dev(src),D=dev(dst);if(!S||!D)return;SIM.src=src;SIM.dst=dst;SIM.pick[src]=dst;SIM.res=runPing(S,D);
   if(mode!=='plan')setMode('plan');
   const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,go=!reduce&&SIM.res.seq.length>1;cancelAnimationFrame(SIM.raf);SIM.anim=go?{}:null;
   renderInsp();renderSim();simShow();if(go)simAnim();else simDone()}
