@@ -226,7 +226,7 @@ const PRESETS={
 };
 const KICON={pdu:'<rect x="2" y="7" width="16" height="6" rx="1.2"/><path d="M5 9.2v1.6M8 9.2v1.6M11 9.2v1.6M14 9.2v1.6"/>',fw:'<rect x="2" y="4" width="16" height="12" rx="1.5"/><path d="M2 8h16M2 12h16M7 4v4M13 8v4M7 12v4"/>',switch:'<rect x="2" y="6" width="16" height="8" rx="1.5"/><path d="M5 10h1.5M8.5 10H10M12 10h1.5M15 10h.5"/>',net:'<rect x="2" y="8" width="16" height="7" rx="1.5"/><path d="M6 8V3.5M14 8V4.5M5 11.5h2"/>',patch:'<rect x="2" y="6" width="16" height="8" rx="1.5"/><path d="M5 8.5v3M8 8.5v3M11 8.5v3M14 8.5v3"/>',fiber:'<rect x="2" y="6" width="16" height="8" rx="1.5"/><circle cx="6" cy="10" r="1.2"/><circle cx="10" cy="10" r="1.2"/><circle cx="14" cy="10" r="1.2"/>',server:'<rect x="3" y="3" width="14" height="6" rx="1"/><rect x="3" y="11" width="14" height="6" rx="1"/><path d="M6 6h1M6 14h1"/>',ups:'<rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M10.6 6.5 8 10.5h4l-2.6 4"/>',ap:'<circle cx="10" cy="12" r="4.5"/><path d="M4.5 6.5a8 8 0 0 1 11 0"/>',host:'<rect x="3" y="4" width="14" height="9" rx="1"/><path d="M7.5 16.5h5M10 13v3.5"/>',rack:'<rect x="4" y="2" width="12" height="16" rx="1"/><path d="M6.5 6h7M6.5 10h7M6.5 14h7"/>',room:'<rect x="2.5" y="3.5" width="15" height="13" rx="1"/><path d="M2.5 8h6"/>'};
 const HICON={pc:'<rect x="4" y="5" width="36" height="24" rx="2"/><path d="M15 37h14M22 29v8"/>',laptop:'<rect x="8" y="7" width="28" height="20" rx="2"/><path d="M3 33h38l-3 4H6z"/>',printer:'<rect x="12" y="4" width="20" height="10"/><rect x="4" y="14" width="36" height="16" rx="2"/><rect x="12" y="24" width="20" height="14"/>',phone:'<rect x="6" y="18" width="32" height="20" rx="3"/><path d="M6 15c0-7 32-7 32 0v3H6z"/><path d="M15 24h2M21 24h2M27 24h2M15 31h2M21 31h2M27 31h2"/>',camera:'<rect x="4" y="10" width="28" height="14" rx="3"/><path d="M32 14l8-4v14l-8-4"/><path d="M14 24v9h12"/><circle cx="12" cy="17" r="3"/>',nas:'<rect x="10" y="4" width="24" height="34" rx="3"/><path d="M15 12h14M15 20h14M15 28h14"/>',tv:'<rect x="3" y="5" width="38" height="25" rx="2"/><path d="M14 37h16M22 30v7"/>',fw:'<rect x="4" y="8" width="36" height="28" rx="2"/><path d="M4 17h36M4 27h36M14 8v9M28 17v10M16 27v9M30 27v9"/>',iot:'<rect x="12" y="12" width="20" height="20" rx="2"/><path d="M17 12V6M22 12V6M27 12V6M17 38v-6M22 38v-6M27 38v-6M12 17H6M12 22H6M12 27H6M38 17h-6M38 22h-6M38 27h-6"/>',other:'<rect x="6" y="6" width="32" height="32" rx="6"/><path d="M18 18a4 4 0 1 1 6 3.5c-1.3.8-2 1.6-2 3v1M22 31v.5"/>'};
-const LS='switch-verkabelung-v1';
+const LS='networkdoc-v1';
 const KINDP={switch:'Switches',fw:'Firewalls',net:'Netzwerkgeräte',patch:'Patchpanels',fiber:'LWL-Panels',server:'Server',ups:'USVs',pdu:'PDUs',ap:'Access Points'};
 const HOSTP={pc:'PCs',laptop:'Notebooks',printer:'Drucker',phone:'IP-Telefone',camera:'IP-Kameras',nas:'NAS',tv:'Displays',iot:'IoT-Geräte',other:'Sonstige Hosts'};
 const catOf=d=>d.kind==='host'?['host:'+d.sub,HOSTP[d.sub]||'Hosts']:[d.kind,KINDP[d.kind]];
@@ -2371,7 +2371,7 @@ async function makeDoc(){
   await save(slug()+'-dokumentation.pdf',doc.output('blob'))}
 /* Etiketten */
 const LFMT={'a4-44':{n:'A4-Bogen 48,5 × 25,4 mm (44 Stück)',page:[210,297],w:48.5,h:25.4,cols:4,rows:11,gx:0,gy:0},'a4-65':{n:'A4-Bogen 38,1 × 21,2 mm (65 Stück)',page:[210,297],w:38.1,h:21.2,cols:5,rows:13,gx:2.5,gy:0},'roll62':{n:'Etikettendrucker 62 × 29 mm',page:[62,29],w:62,h:29,cols:1,rows:1,gx:0,gy:0},'tape12':{n:'Kabelfahne 12-mm-Band (70 mm)',page:[70,12],w:70,h:12,cols:1,rows:1,gx:0,gy:0,flag:1}};
-const LS2='switch-verkabelung-labels';
+const LS2='networkdoc-labels';
 function labelItems(o){const out=[];let base=o.base.replace(/#.*$/,'');if(store.kind==='server'&&PL.cur&&PL.cur!=='demo'){try{const u=new URL(base);u.searchParams.set('plan',PL.cur);base=u.href}catch(_){}}const lk=(k,id)=>base+'#'+k+'-'+id;
   const short=e=>{const d=dev(e.d);return `${d.name} · ${pname(d,e.p)}${e.s==='r'?' (hinten)':''}`};
   if(o.what==='cab'){for(const c of [...state.cables].sort((a,b)=>String(a.label).localeCompare(String(b.label),'de',{numeric:true}))){if(o.only&&!c.label)continue;const t=c.label||'Kabel',A='A: '+short(c.a),B='B: '+short(c.b),txt=`${t}\n${A}\n${B}\n${cspec(c)}`;
@@ -2436,7 +2436,7 @@ function saveLocal(){store.tl=0;if(!PL.cur||PL.cur==='demo')return;const j=JSON.
   if(store.kind!=='server')autoVersion()}
 function loadLocal(id){try{const t=localStorage.getItem(lsPlan(id));return t?sanitize(JSON.parse(t)):null}catch(_){return null}}
 /* ---------- Versionsverlauf ---------- */
-const LSV='switch-verkabelung-versions';
+const LSV='networkdoc-versions';
 const lvKey=()=>LSV+'-'+PL.cur;
 const lvRead=()=>{try{return JSON.parse(localStorage.getItem(lvKey())||'[]')}catch(_){return []}};
 function lvWrite(a){for(let i=0;i<5;i++){try{localStorage.setItem(lvKey(),JSON.stringify(a));return true}catch(_){const k=a.map((v,j)=>[v,j]).filter(([v])=>!v.name).pop();if(!k)return false;a.splice(k[1],1)}}return false}
@@ -2490,7 +2490,7 @@ async function showVersions(){const box=$('#vlist');if(!box)return;let L=[];try{
    Jede Änderung wird sofort gespeichert. Kommt ein neuerer Stand von jemand anderem, werden die
    eigenen, noch nicht übertragenen Änderungen je Objekt und Feld darauf angewendet (mergeInto). */
 const SY={cid:(rid()+rid()).slice(0,14),rev:null,synced:null,pend:null,hist:new Map(),ro:false,n:0,inspStale:false};
-const LSB='switch-verkabelung-sync';
+const LSB='networkdoc-sync';
 function sbSave(){if(!store.kind||!PL.cur||PL.cur==='demo')return;try{localStorage.setItem(LSB+'-'+PL.cur,JSON.stringify({k:store.kind,rev:SY.rev,json:SY.synced}))}catch(_){}}
 function sbLoad(){try{const o=JSON.parse(localStorage.getItem(LSB+'-'+PL.cur)||'null');return o&&o.k===store.kind&&typeof o.json==='string'?o:null}catch(_){return null}}
 function histAdd(rev,json){if(rev==null)return;SY.hist.set(rev,json);while(SY.hist.size>40)SY.hist.delete(SY.hist.keys().next().value)}
@@ -2563,7 +2563,7 @@ async function pullServer(){if(store.kind!=='server'||store.busy||document.hidde
    Eigene Pläne liegen je nach Betrieb auf dem Server (/api/plans), im Artifact-Speicher (plans/<id>, planmeta/<id>)
    oder im Browser (localStorage). */
 const PL={cur:null,list:[],be:'local',gen:0,fit:false,unsub:null,db:null,user:null,metaT:new Map()};
-const LSI='switch-verkabelung-plans',LSC='switch-verkabelung-cur',lsPlan=id=>'switch-verkabelung-plan-'+id;
+const LSI='networkdoc-plans',LSC='networkdoc-cur',lsPlan=id=>'networkdoc-plan-'+id;
 const idxRead=()=>{try{return JSON.parse(localStorage.getItem(LSI)||'[]')}catch(_){return []}};
 function idxPut(m){const a=idxRead().filter(x=>x.id!==m.id);a.push(m);try{localStorage.setItem(LSI,JSON.stringify(a))}catch(_){}if(PL.be==='local'){PL.list=a;renderPlans()}}
 function idxDel(id){try{localStorage.setItem(LSI,JSON.stringify(idxRead().filter(x=>x.id!==id)));localStorage.removeItem(lsPlan(id))}catch(_){}}
@@ -2714,7 +2714,7 @@ async function initCloud(tries){
 /* ================= Präsenz: wer ist da, wo ist die Maus, was wird gerade bewegt ================= */
 const PCOL=['#e8590c','#7048e8','#0ca678','#d6336c','#1c7ed6','#f08c00','#2f9e44','#ae3ec9','#c2255c','#1098ad','#5c940d','#9c36b5'];
 const colorFor=s=>{let h=0;for(const ch of String(s))h=(h*31+ch.charCodeAt(0))>>>0;return PCOL[h%PCOL.length]};
-const LSN='switch-verkabelung-name';
+const LSN='networkdoc-name';
 const LV={peers:new Map(),mine:{},me:null,send:null,ready:false,last:0,tm:0,es:null,raf:0,selK:'',auth:false};
 function lvSet(patch){for(const [k,v] of Object.entries(patch)){if(v==null)delete LV.mine[k];else LV.mine[k]=v}
   if(!LV.send||!LV.ready)return;const now=Date.now(),wait=Math.max(0,60-(now-LV.last));clearTimeout(LV.tm);
@@ -2968,7 +2968,7 @@ function renderStp(){const g=$('#l-stp');if(!g)return;if(mode!=='plan'){g.innerH
    nachgeschlagen); nur im Browser → der selbst gewählte Name, sonst leer (dann steht nur die Zeit da). */
 const AUK=['_cr','_ed'];
 const AU={base:null,uid:null,names:new Map(),ask:new Set()};
-const LSG='switch-verkabelung-guest';
+const LSG='networkdoc-guest';
 function guestTag(){let g='';try{g=localStorage.getItem(LSG)||''}catch(_){}if(!/^[A-Z0-9]{3}$/.test(g)){g=(rid()+rid()).replace(/[^a-z0-9]/gi,'').slice(0,3).toUpperCase();try{localStorage.setItem(LSG,g)}catch(_){}}return g}
 function auWho(){if(store.kind==='shared')return AU.uid?'@'+AU.uid:'';if(store.kind==='server'&&LV.me&&LV.me.name)return LV.me.name.slice(0,40);let n='';try{n=localStorage.getItem(LSN)||''}catch(_){}return n.slice(0,40)}
 function auSnap(){const m=new Map(),att=new Map(),sig=o=>{const x={...o};for(const k of AUK)delete x[k];delete x.x;delete x.y;return JSON.stringify(x)};
@@ -3217,7 +3217,7 @@ function renderSim(){const g=$('#l-sim'),bar=$('#simbar');if(!g)return;
    Server: /api/plans/<id>/talk, neue Beiträge kommen per Server-Sent Events. Artifact: db-Sammlung talk/<id>/items.
    Nur im Browser: localStorage (nur auf diesem Gerät). Beispielplan: nur im Speicher. */
 const TK={pid:null,items:[],open:false,tab:'chat',dev:null,pick:false,q:'',filter:'open',seen:{chat:0,com:0},unsub:null,gen:0,ready:false,mem:new Map(),closed:new Set(),compose:false};
-const LST='switch-verkabelung-talk-',LSTS='switch-verkabelung-talkseen-';
+const LST='networkdoc-talk-',LSTS='networkdoc-talkseen-';
 const tkMe=()=>{const n=(LV.me&&LV.me.name)||'';if(PL.be==='shared')return {by:AU.uid?'@'+AU.uid:'',n};const w=auWho()||n;return {by:w,n:n||w}};
 const tkName=it=>it.n||auName(it.by)||((PL.be==='local'||PL.cur==='demo')?W('Du'):W('Unbekannt'));
 const tkMine=it=>{const m=tkMe();return PL.be==='local'||PL.cur==='demo'?true:!!it.by&&it.by===m.by};

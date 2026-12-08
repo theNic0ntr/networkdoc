@@ -1,5 +1,5 @@
 {
-  "name": "switch-verkabelung",
+  "name": "networkdoc",
   "version": "1.0.0",
   "private": true,
   "description": "Netzwerk-Verkabelung im Browser planen: Switches, Patchpanels, Firewalls, Server und Hosts per Drag & Drop verbinden.",

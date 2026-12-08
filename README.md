@@ -79,8 +79,8 @@ All images show the example project.
 ## Run on a server (Docker)
 
 ```bash
-git clone https://github.com/theNic0ntr/switch-verkabelung.git
-cd switch-verkabelung
+git clone https://github.com/theNic0ntr/Networkdoc.git
+cd Networkdoc
 docker compose up -d --build
 ```
 
@@ -127,7 +127,7 @@ nginx: don't buffer `/api/live` (`proxy_buffering off;`, long `proxy_read_timeou
 - Automatic copy per plan before overwriting (`/data/backups/<id>/`), named versions as `named-*.json`
 - Deleted plans go to `/data/papierkorb/`; to restore, move the file back to `/data/plans/<id>.json` and restart
 - Manual backup: **File → Save project** (JSON), restore with **File → Load project**
-- Copy the volume: `docker compose cp switch-verkabelung:/data ./backup`
+- Copy the volume: `docker compose cp networkdoc:/data ./backup`
 
 ### Update
 
@@ -136,7 +136,12 @@ git pull
 docker compose up -d --build
 ```
 
-Prebuilt images (amd64, arm64 incl. Raspberry Pi): `ghcr.io/thenic0ntr/switch-verkabelung:latest`. For a fixed version, use the release's Git tag as image tag.
+Prebuilt images (amd64, arm64 incl. Raspberry Pi): `ghcr.io/thenic0ntr/networkdoc:latest`. For a fixed version, use the release's Git tag as image tag.
+
+Coming from the old name (`switch-verkabelung`):
+- Run `docker compose up -d --build --remove-orphans` once – the container was renamed
+- Keep the existing folder name, otherwise Docker Compose creates a new, empty data volume
+- The old image name `ghcr.io/thenic0ntr/switch-verkabelung` is still published for now; switch to `networkdoc` when convenient
 
 ### Without Docker
 

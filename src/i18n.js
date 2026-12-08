@@ -3,8 +3,14 @@
    der in der Seite erscheint (auch später eingefügte), dazu PDF, CSV und SVG-Export.
    Gesucht wird erst der ganze Text, dann mit Platzhaltern für Zahlen {n} und Namen in „…“ {q},
    zuletzt Stück für Stück an „ · “ und „ – “. Unbekanntes bleibt, wie es ist (z. B. Gerätenamen). */
+/* Umbenennung switch-verkabelung → networkdoc: im Browser gespeicherte Daten (Pläne, Name, Sprache …)
+   einmalig auf die neuen Schlüssel umziehen. Läuft vor allem anderen, weil dieses Skript als erstes geladen wird. */
+(()=>{try{const ls=localStorage,O='switch-verkabelung',N='networkdoc',ks=[];
+  for(let i=0;i<ls.length;i++){const k=ls.key(i);if(k&&k.startsWith(O))ks.push(k)}
+  for(const k of ks){const n=N+k.slice(O.length),v=ls.getItem(k);if(v==null||ls.getItem(n)!=null)continue;
+    ls.removeItem(k);try{ls.setItem(n,v)}catch(e){try{ls.setItem(k,v)}catch(_){}}}}catch(_){}})();
 (()=>{
-const KEY='switch-verkabelung-lang';
+const KEY='networkdoc-lang';
 let lang='de';
 try{const v=localStorage.getItem(KEY);lang=v==='en'||v==='de'?v:(/^de\b/i.test(navigator.language||'de')?'de':'en')}catch(_){}
 const D=window.I18N_EN||{};
