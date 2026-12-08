@@ -79,8 +79,8 @@ All images show the example project.
 ## Run on a server (Docker)
 
 ```bash
-git clone https://github.com/theNic0ntr/Networkdoc.git
-cd Networkdoc
+git clone https://github.com/theNic0ntr/networkdoc.git
+cd networkdoc
 docker compose up -d --build
 ```
 
